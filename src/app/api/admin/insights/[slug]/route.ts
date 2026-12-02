@@ -3,11 +3,15 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sanitizeArticleHtml } from "@/lib/sanitizeArticleHtml";
 import { submitToIndexNow } from "@/lib/indexnow";
+import { isAdminRequest } from "@/lib/adminAuth";
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!supabaseAdmin) {
     return NextResponse.json({ error: "Database isn't configured yet." }, { status: 500 });
   }
@@ -56,9 +60,12 @@ export async function PUT(
 }
 
 export async function DELETE(
-  _req: Request,
+  req: Request,
   { params }: { params: Promise<{ slug: string }> }
 ) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!supabaseAdmin) {
     return NextResponse.json({ error: "Database isn't configured yet." }, { status: 500 });
   }

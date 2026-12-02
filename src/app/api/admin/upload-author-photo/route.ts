@@ -1,11 +1,17 @@
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { supabaseAdmin } from "@/lib/supabase";
+import { isAdminRequest } from "@/lib/adminAuth";
 
 const MAX_PHOTO_SIZE = 2 * 1024 * 1024;
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 export async function POST(req: Request) {
+  // Checked before the file is read: this route decodes uploaded images on
+  // the server, so it must never run for an unauthenticated request.
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!supabaseAdmin) {
     return NextResponse.json({ error: "Database isn't configured yet." }, { status: 500 });
   }

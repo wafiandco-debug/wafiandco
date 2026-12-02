@@ -3,8 +3,12 @@ import { revalidatePath } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sanitizeArticleHtml } from "@/lib/sanitizeArticleHtml";
 import { submitToIndexNow } from "@/lib/indexnow";
+import { isAdminRequest } from "@/lib/adminAuth";
 
-export async function GET() {
+export async function GET(req: Request) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!supabaseAdmin) {
     return NextResponse.json({ error: "Database isn't configured yet." }, { status: 500 });
   }
@@ -18,6 +22,9 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  if (!(await isAdminRequest(req))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   if (!supabaseAdmin) {
     return NextResponse.json({ error: "Database isn't configured yet." }, { status: 500 });
   }
