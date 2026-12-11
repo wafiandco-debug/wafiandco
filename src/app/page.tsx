@@ -114,12 +114,13 @@ export default function Home() {
                     <ServiceIcon slug={service.slug} className="h-6 w-6" />
                   </div>
                   <h3 className="mt-4 font-serif text-xl text-navy">{service.title}</h3>
-                  <p className="text-body mt-2 text-sm leading-relaxed text-navy/70">
+                  <p className="text-body mt-2 text-sm leading-relaxed text-navy/85">
                     {service.summary}
                   </p>
-                  <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-saffron opacity-0 transition-opacity duration-300 group-hover:opacity-100">
+                  {/* Always visible (not hover-only) so touch screens see it too. */}
+                  <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-navy">
                     Learn more
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" className="transition-transform duration-300 group-hover:translate-x-1">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" className="text-saffron transition-transform duration-300 group-hover:translate-x-1" aria-hidden="true">
                       <path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                     </svg>
                   </span>
@@ -191,7 +192,7 @@ export default function Home() {
                     </svg>
                   </div>
                   <h3 className="mt-4 font-serif text-xl text-navy">{item.title}</h3>
-                  <p className="text-body mt-2 text-sm leading-relaxed text-navy/70">
+                  <p className="text-body mt-2 text-sm leading-relaxed text-navy/85">
                     {item.body}
                   </p>
                 </div>

@@ -209,14 +209,14 @@ export default function ServicesPage() {
                   <h2 className="font-serif text-2xl text-navy">
                     {service.title}
                   </h2>
-                  <p className="text-body mt-3 text-navy/70">
+                  <p className="text-body mt-3 text-navy/85">
                     {service.summary}
                   </p>
                   <ul className="mt-5 grid gap-2 sm:grid-cols-2">
                     {details[service.slug]?.map((item) => (
                       <li
                         key={item}
-                        className="flex items-start gap-2 text-sm text-navy/70"
+                        className="flex items-start gap-2 text-sm text-navy/85"
                       >
                         <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-gradient-brand" />
                         {item}
