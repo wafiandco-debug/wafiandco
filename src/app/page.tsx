@@ -30,11 +30,28 @@ const cardGradients = [
   "bg-gradient-gold",
 ];
 
-const industryAccents = ["text-navy", "text-saffron", "text-gold"];
+// Icon-chip tints cycled across the industry tiles (navy / saffron / gold).
+const industryTones = [
+  "bg-navy/5 text-navy",
+  "bg-saffron/10 text-saffron",
+  "bg-gold/15 text-gold",
+];
 
-const industryColumns = [0, 1, 2].map((col) =>
-  industries.slice(col * 6, col * 6 + 6)
-);
+// One icon per "Why WAFI & CO." card, in the same order as `whyUs`.
+const whyIcons = [
+  // shield with a check — compliance
+  <>
+    <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3Z" />
+    <path d="M9 12l2 2 4-4" />
+  </>,
+  // speech bubble — responsive, personal service
+  <path d="M21 15a2 2 0 0 1-2 2H8l-5 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z" />,
+  // rising line — business-first advice
+  <>
+    <path d="M3 17l6-6 4 4 8-8" />
+    <path d="M15 7h6v6" />
+  </>,
+];
 
 export default function Home() {
   return (
@@ -128,26 +145,22 @@ export default function Home() {
               whatever your business looks like, we can support its finances.
             </p>
           </Reveal>
-          <Reveal delay={100}>
-            <div className="mt-10 grid grid-cols-1 gap-x-10 gap-y-2.5 sm:grid-cols-3">
-              {industryColumns.map((column, colIndex) => (
-                <div key={colIndex} className="grid gap-y-2.5">
-                  {column.map((industry, i) => (
-                    <div
-                      key={industry.slug}
-                      className="flex items-center gap-4 py-0.5"
-                    >
-                      <IndustryIcon
-                        slug={industry.slug}
-                        className={`h-7 w-7 shrink-0 ${industryAccents[(colIndex * 6 + i) % industryAccents.length]}`}
-                      />
-                      <span className="font-medium text-navy">{industry.label}</span>
-                    </div>
-                  ))}
+          <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
+            {industries.map((industry, i) => (
+              <Reveal key={industry.slug} delay={(i % 6) * 60} className="h-full">
+                <div className="flex h-full flex-col gap-3 rounded-2xl border border-navy/10 bg-white p-4 shadow-sm transition-all duration-300 hover:-translate-y-0.5 hover:border-saffron/40 hover:shadow-md">
+                  <div
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${industryTones[i % industryTones.length]}`}
+                  >
+                    <IndustryIcon slug={industry.slug} className="h-5 w-5" />
+                  </div>
+                  <span className="text-sm font-medium leading-snug text-navy">
+                    {industry.label}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </Reveal>
+              </Reveal>
+            ))}
+          </div>
         </div>
       </section>
 
@@ -156,14 +169,32 @@ export default function Home() {
           <Reveal>
             <h2 className="font-serif text-3xl text-navy">Why WAFI & CO.</h2>
           </Reveal>
-          <div className="mt-10 grid gap-8 sm:grid-cols-3">
+          <div className="mt-10 grid gap-6 sm:grid-cols-3">
             {whyUs.map((item, i) => (
-              <Reveal key={item.title} delay={i * 100}>
-                <div className="h-1 w-8 rounded-full bg-gradient-brand" />
-                <h3 className="mt-4 font-serif text-lg text-navy">{item.title}</h3>
-                <p className="text-body mt-2 text-sm leading-relaxed text-navy/70">
-                  {item.body}
-                </p>
+              <Reveal key={item.title} delay={i * 100} className="h-full">
+                <div className="card-glass h-full rounded-2xl p-6 transition-all duration-300 hover:-translate-y-1 hover:shadow-xl hover:shadow-navy/10">
+                  <div
+                    className={`flex h-12 w-12 items-center justify-center rounded-xl text-white ${cardGradients[i % cardGradients.length]}`}
+                  >
+                    <svg
+                      width="24"
+                      height="24"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      {whyIcons[i]}
+                    </svg>
+                  </div>
+                  <h3 className="mt-4 font-serif text-xl text-navy">{item.title}</h3>
+                  <p className="text-body mt-2 text-sm leading-relaxed text-navy/70">
+                    {item.body}
+                  </p>
+                </div>
               </Reveal>
             ))}
           </div>
