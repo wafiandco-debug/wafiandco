@@ -27,7 +27,7 @@ const fallbackInsights: Insight[] = [
     excerpt:
       "A quick reference to monthly, quarterly and annual GST filing deadlines, and how to avoid late fees.",
     content:
-      "Staying on top of GST due dates is one of the simplest ways to avoid unnecessary late fees and interest. Monthly filers should track GSTR-1 and GSTR-3B deadlines closely, while quarterly filers under the QRMP scheme have their own separate timeline. Annual returns and reconciliation statements add a further layer to plan for. For advice specific to your filing frequency and business type, get in touch with our team.",
+      "Staying on top of GST due dates is one of the simplest ways to avoid unnecessary late fees and interest. Monthly filers should track GSTR-1 and GSTR-3B deadlines closely, while quarterly filers under the QRMP scheme have their own separate timeline. Annual returns and reconciliation statements add a further layer to plan for.",
     date: "2026-06-15",
     category: "GST",
   },
@@ -43,11 +43,11 @@ const fallbackInsights: Insight[] = [
   },
   {
     slug: "why-a-virtual-cfo",
-    title: "Why Growing Businesses Are Turning to a Virtual CFO",
+    title: "What a Virtual CFO Does for Growing Businesses",
     excerpt:
-      "How outsourced financial leadership gives small and mid-sized businesses the clarity of a full-time CFO, at a fraction of the cost.",
+      "How outsourced financial oversight works for small and mid-sized businesses, covering budgeting, cash flow, and reporting.",
     content:
-      "A Virtual CFO gives growing businesses access to senior financial oversight — budgeting, cash flow forecasting, MIS reporting, and investor-ready statements — without the cost of a full-time hire. It's a practical middle ground for businesses that have outgrown basic bookkeeping but aren't yet ready for an in-house finance leadership team.",
+      "A Virtual CFO provides outsourced financial oversight — budgeting, cash flow forecasting, MIS reporting, and investor-ready statements. It is an option for businesses that have outgrown basic bookkeeping but do not yet have an in-house finance leadership team.",
     date: "2026-05-18",
     category: "Virtual CFO",
   },

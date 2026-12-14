@@ -7,7 +7,7 @@ import { founder, siteConfig } from "@/lib/site";
 import Reveal from "@/components/Reveal";
 
 const description =
-  "Learn about WAFI & CO., Chartered Accountants in Calicut, Kerala — our founder, our approach to audit, tax, and advisory, and the values that guide us.";
+  "Learn about WAFI & CO., Chartered Accountants in Calicut, Kerala — our founder, our approach to audit, tax, and advisory, and our vision and mission.";
 
 export const metadata: Metadata = {
   title: "About Us | " + siteConfig.name,
@@ -26,20 +26,23 @@ export const metadata: Metadata = {
   },
 };
 
+// Kept to plain statements of how the firm works. ICAI's Code of Ethics 2026
+// FAQ 43 bars catchwords on a firm's website (e.g. "integrity", "excellence",
+// "quality", "transparency"), so these describe the work, not its virtues.
 const values = [
   {
-    title: "Integrity",
-    body: "We give advice we'd act on ourselves — clear, honest, and in your best interest.",
+    title: "Professional standards",
+    body: "Engagements follow ICAI standards, independence requirements, and client confidentiality.",
     accent: "bg-gradient-navy",
   },
   {
-    title: "Precision",
-    body: "Numbers matter. We double-check the details so you never have to worry about them.",
+    title: "Plain-language advice",
+    body: "Findings and recommendations are explained in plain language.",
     accent: "bg-gradient-saffron",
   },
   {
-    title: "Partnership",
-    body: "We see ourselves as an extension of your team, invested in your business's long-term success.",
+    title: "Compliance, advisory, and assurance",
+    body: "Services cover compliance, advisory, and assurance functions for individuals and businesses.",
     accent: "bg-gradient-gold",
   },
 ];
@@ -48,22 +51,21 @@ const vmo = [
   {
     title: "Vision",
     accent: "text-gradient-navy",
-    body: "To redefine professional advisory services through a multidisciplinary approach that gives businesses clarity, confidence, and sustainable growth.",
+    body: "To provide professional advisory services through a multidisciplinary approach that supports businesses with compliance and growth.",
   },
   {
     title: "Mission",
     accent: "text-gradient-saffron",
-    body: "We are committed to providing integrated professional solutions that combine technical precision with practical business understanding. Through proactive advisory, regulatory excellence, and technology-enabled service delivery, we help clients navigate complexity, ensure compliance, mitigate risk, and unlock sustainable growth opportunities.",
+    body: "We provide integrated professional services that combine technical knowledge with practical business understanding. Through advisory, regulatory compliance work, and technology-enabled service delivery, we support clients with compliance, risk management, and growth planning.",
   },
   {
     title: "Objectives",
     accent: "text-gradient-gold",
     list: [
-      "Deliver services with precision, timeliness, and consistency.",
+      "Deliver services on time and in line with applicable standards.",
       "Provide strategic guidance that goes beyond statutory compliance.",
-      "Build lasting partnerships through trust and transparency.",
-      "Integrate legal, financial, tax, and corporate expertise into unified solutions.",
-      "Uphold the highest standards of ethics, independence, and confidentiality.",
+      "Combine legal, financial, tax, and corporate perspectives in advisory work.",
+      "Follow the ICAI Code of Ethics, including independence and confidentiality requirements.",
       "Embrace technology and continuous learning to help clients grow and adapt.",
     ],
   },
@@ -85,8 +87,8 @@ export default function AboutPage() {
             About Us
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
-            A Chartered Accountancy firm built on{" "}
-            <span className="text-gradient-brand">trust and clarity.</span>
+            A Chartered Accountancy firm in{" "}
+            <span className="text-gradient-brand">Kozhikode (Calicut), Kerala.</span>
           </h1>
         </div>
       </section>
@@ -118,9 +120,8 @@ export default function AboutPage() {
             businesses reorganise and run more efficiently.
           </p>
           <p className="text-body mt-4 text-navy/75">
-            Our approach combines technical rigor with practical, plain-language
-            advice — so you always understand exactly where your business
-            stands and what to do next.
+            We explain our findings and recommendations in plain language,
+            covering where your business stands and the steps that follow.
           </p>
         </Reveal>
       </section>
@@ -189,30 +190,15 @@ export default function AboutPage() {
               <p className="mt-1 text-sm font-semibold uppercase tracking-wide text-saffron">
                 {founder.credentials}
               </p>
-              <p className="text-body mt-4 text-sm font-semibold italic leading-relaxed text-navy">
-                &ldquo;Professional advice should create direction, not just
-                documentation.&rdquo;
-              </p>
-              <p className="text-body mt-3 text-sm leading-relaxed text-navy/70">
-                That belief defines the way CA Wafi Muhsin A. approaches every
-                client engagement as Founder of {siteConfig.name} — combining
-                technical expertise with practical business thinking to help
-                clients navigate taxation, audit, compliance, and strategic
-                decisions with clarity and confidence. He treats compliance
-                not as the destination, but as the foundation for stronger
-                governance and sustainable growth.
+              <p className="text-body mt-4 text-sm leading-relaxed text-navy/70">
+                CA Wafi Muhsin A. is the Founder of {siteConfig.name}. His
+                work covers taxation, audit, compliance, and advisory
+                engagements.
               </p>
               <p className="text-body mt-3 text-sm leading-relaxed text-navy/70">
                 An Associate Member of the Institute of Chartered Accountants
                 of India (ICAI) and an active member of the Kozhikode Branch,
-                CA Wafi is also a Costing subject expert and educator,
-                passionate about simplifying complex financial concepts for
-                the next generation of professionals.
-              </p>
-              <p className="text-body mt-3 text-sm leading-relaxed text-navy/70">
-                At {siteConfig.name}, numbers are not merely
-                reported—they are interpreted, strategies are refined, and
-                businesses are empowered to move forward with confidence.
+                CA Wafi is also an educator in Costing.
               </p>
               <div className="mt-5 flex gap-4">
                 <a
@@ -270,7 +256,7 @@ export default function AboutPage() {
       <section className="relative overflow-hidden bg-section-mixed py-20">
         <div className="mx-auto max-w-4xl px-6">
           <Reveal>
-            <h2 className="font-serif text-2xl text-navy">What we value</h2>
+            <h2 className="font-serif text-2xl text-navy">How we work</h2>
           </Reveal>
           <div className="mt-8 grid gap-8 sm:grid-cols-3">
             {values.map((value, i) => (

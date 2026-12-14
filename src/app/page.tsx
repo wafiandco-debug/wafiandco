@@ -9,18 +9,21 @@ export const metadata: Metadata = {
   alternates: { canonical: siteConfig.url },
 };
 
+// Plain descriptions of how the firm works. ICAI's Code of Ethics 2026 (FAQ 43)
+// bars catchwords and quality claims on a firm's website, so no "expertise",
+// "excellence", "integrity" or "stay ahead of everything" style wording here.
 const whyUs = [
   {
-    title: "Deep compliance expertise",
-    body: "From statutory audits to GST filings, we stay ahead of every regulatory change so you don't have to.",
+    title: "Compliance work",
+    body: "Audit, GST, income tax, and MCA work follows the applicable laws and ICAI standards.",
   },
   {
-    title: "Personal, responsive service",
-    body: "Direct access to the people handling your accounts.",
+    title: "Direct contact",
+    body: "You deal directly with the people handling your accounts.",
   },
   {
-    title: "Business-first advice",
-    body: "We look beyond compliance to help you plan cash flow, manage growth, and make sound financial decisions.",
+    title: "Advisory support",
+    body: "Advisory support covers cash flow planning, growth planning, and financial decisions.",
   },
 ];
 
@@ -65,15 +68,14 @@ export default function Home() {
             Chartered Accountants · Calicut
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
-            Sound financial guidance for businesses that{" "}
-            <span className="text-gradient-brand">mean to grow.</span>
+            Audit, tax, GST and business advisory in{" "}
+            <span className="text-gradient-brand">Calicut, Kerala.</span>
           </h1>
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-xl font-garet text-lg tracking-wide text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered
             Accountants provides Audit, Virtual CFO, GST, ITR, Incorporation,
             Certifications, Advisory, Corporate Restructuring, BPR and
-            Accounting Services built around clarity, compliance, and your
-            long-term goals.
+            Accounting Services.
           </p>
           <div className="animate-in animate-in-delay-3 mt-10 flex flex-wrap gap-4">
             <Link
@@ -141,9 +143,8 @@ export default function Home() {
               Industries we serve<span className="text-saffron">.</span>
             </h2>
             <p className="text-body mt-4 max-w-3xl text-navy/70">
-              We work with clients across a wide range of industries, bringing
-              the same rigor and attention to detail to every sector —
-              whatever your business looks like, we can support its finances.
+              We work with clients across a range of industries, including
+              those listed below.
             </p>
           </Reveal>
           <div className="mt-10 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-6">
@@ -168,7 +169,7 @@ export default function Home() {
       <section className="relative overflow-hidden bg-section-mixed py-20">
         <div className="mx-auto max-w-6xl px-6">
           <Reveal>
-            <h2 className="font-serif text-3xl text-navy">Why WAFI & CO.</h2>
+            <h2 className="font-serif text-3xl text-navy">How we work</h2>
           </Reveal>
           <div className="mt-10 grid gap-6 sm:grid-cols-3">
             {whyUs.map((item, i) => (
@@ -208,12 +209,11 @@ export default function Home() {
           <div className="gradient-blob absolute -top-16 left-1/4 h-56 w-56 rounded-full bg-saffron/30" />
           <div className="gradient-blob absolute -bottom-20 right-1/4 h-64 w-64 rounded-full bg-gold/25" />
           <h2 className="relative font-serif text-3xl">
-            Ready to put your finances in order?
+            Get in touch
           </h2>
           <p className="relative mx-auto mt-4 max-w-xl text-white/75">
-            Our expertise spans audit, taxation, compliance, advisory, and
-            corporate services — delivering comprehensive support for your
-            business.
+            We provide audit, taxation, compliance, advisory, and corporate
+            services. Contact us to discuss your requirements.
           </p>
           <Link
             href="/contact"

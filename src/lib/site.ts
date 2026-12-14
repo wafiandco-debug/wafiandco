@@ -45,7 +45,7 @@ export const services = [
     slug: "audit",
     title: "Audit",
     summary:
-      "Statutory, internal, and tax audits carried out with rigor and transparency to keep your business compliant and investor-ready.",
+      "Statutory, internal, and tax audits carried out in line with ICAI standards.",
   },
   {
     slug: "virtual-cfo",

@@ -7,7 +7,7 @@ export const contentType = ogImageContentType;
 export default function Image() {
   return renderOgCard({
     eyebrow: "About Us",
-    headline: "Chartered Accountants in Calicut, Built on Trust & Expertise",
+    headline: "Chartered Accountants in Calicut, Kerala",
     path: "/about",
   });
 }

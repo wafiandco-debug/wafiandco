@@ -145,7 +145,6 @@ const organizationJsonLd = {
     { "@type": "City", name: "Kozhikode" },
     { "@type": "State", name: "Kerala" },
   ],
-  priceRange: "$$",
   hasOfferCatalog: {
     "@type": "OfferCatalog",
     name: "Services",

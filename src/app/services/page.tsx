@@ -178,9 +178,8 @@ export default function ServicesPage() {
             Services
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
-            Complete financial and{" "}
-            <span className="text-gradient-brand">compliance support</span>,
-            under one roof.
+            Services{" "}
+            <span className="text-gradient-brand">we provide.</span>
           </h1>
         </div>
       </section>
