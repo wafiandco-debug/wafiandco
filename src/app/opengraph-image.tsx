@@ -7,7 +7,7 @@ export const contentType = ogImageContentType;
 export default function Image() {
   return renderOgCard({
     eyebrow: "Home",
-    headline: "Audit, Tax, GST & Business Advisory in Calicut, Kerala",
+    headline: "Startup Mentoring and Advisory in Kozhikode, Kerala",
     path: "",
   });
 }

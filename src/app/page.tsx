@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { industries, services, siteConfig } from "@/lib/site";
+import { industries, services, siteConfig, startupServices } from "@/lib/site";
 import Reveal from "@/components/Reveal";
 import ServiceIcon from "@/components/ServiceIcon";
 import IndustryIcon from "@/components/IndustryIcon";
@@ -68,14 +68,15 @@ export default function Home() {
             Chartered Accountants · Calicut
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
-            Audit, tax, GST and business advisory in{" "}
-            <span className="text-gradient-brand">Calicut, Kerala.</span>
+            Startup mentoring and advisory in{" "}
+            <span className="text-gradient-brand">Kozhikode, Kerala.</span>
           </h1>
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-xl font-garet text-lg tracking-wide text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered
-            Accountants provides Audit, Virtual CFO, GST, ITR, Incorporation,
-            Certifications, Advisory, Corporate Restructuring, BPR and
-            Accounting Services.
+            Accountants works with startup founders on DPIIT recognition,
+            company setup, fundraising readiness, and ongoing mentoring. The
+            firm also provides audit, tax, GST, accounting, and related
+            services.
           </p>
           <div className="animate-in animate-in-delay-3 mt-10 flex flex-wrap gap-4">
             <Link
@@ -85,12 +86,59 @@ export default function Home() {
               Talk to us
             </Link>
             <Link
-              href="/about"
+              href="/startup-mentoring"
               className="rounded-full border border-white/30 px-7 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-white/10 hover:-translate-y-0.5"
             >
-              Discover →
+              Startup services →
             </Link>
           </div>
+        </div>
+      </section>
+
+      <section className="py-20">
+        <div className="mx-auto max-w-6xl px-6">
+          <Reveal className="flex items-end justify-between gap-6">
+            <div>
+              <h2 className="font-serif text-3xl text-navy">
+                Startup Mentoring Services<span className="text-saffron">.</span>
+              </h2>
+              <p className="text-body mt-4 max-w-3xl text-navy/85">
+                Mentoring and advisory for startup founders, from recognition
+                and company setup to fundraising readiness and ongoing
+                support.
+              </p>
+            </div>
+            <Link
+              href="/startup-mentoring"
+              className="hidden shrink-0 text-sm font-medium text-saffron hover:underline sm:block"
+            >
+              About startup mentoring →
+            </Link>
+          </Reveal>
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {startupServices.map((item, i) => (
+              <Reveal key={item.slug} delay={i * 80} className="h-full">
+                <div className="flex h-full flex-col rounded-2xl border border-navy/10 bg-white p-6 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:border-saffron/40 hover:shadow-lg hover:shadow-navy/10">
+                  <div
+                    className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white ${cardGradients[i % cardGradients.length]}`}
+                  >
+                    <ServiceIcon slug={item.icon} className="h-6 w-6" />
+                  </div>
+                  <h3 className="mt-4 font-serif text-xl text-navy">{item.title}</h3>
+                  {/* Left-aligned (no text-body): justified text leaves uneven gaps in these narrow cards. */}
+                  <p className="mt-2 text-sm leading-relaxed text-navy/85">
+                    {item.body}
+                  </p>
+                </div>
+              </Reveal>
+            ))}
+          </div>
+          <Link
+            href="/startup-mentoring"
+            className="mt-8 inline-block text-sm font-medium text-saffron hover:underline sm:hidden"
+          >
+            About startup mentoring →
+          </Link>
         </div>
       </section>
 
@@ -103,7 +151,7 @@ export default function Home() {
             </Link>
           </Reveal>
           <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-            {services.map((service, i) => (
+            {services.filter((service) => !service.href).map((service, i) => (
               <Reveal key={service.slug} delay={(i % 3) * 80}>
                 <Link
                   href={`/services#${service.slug}`}

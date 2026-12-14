@@ -6,7 +6,7 @@ import ServiceIcon from "@/components/ServiceIcon";
 import FaqAccordion from "@/components/FaqAccordion";
 
 const description =
-  "Audit, Virtual CFO, GST, ITR, MCA Filings, Incorporation, Certifications, and Accounting Services from WAFI & CO., Chartered Accountants in Calicut, Kerala.";
+  "Startup Mentoring, Audit, Virtual CFO, GST, ITR, MCA Filings, Incorporation, and Accounting Services from WAFI & CO., Chartered Accountants in Calicut.";
 
 export const metadata: Metadata = {
   title: "Services | " + siteConfig.name,
@@ -26,6 +26,12 @@ export const metadata: Metadata = {
 };
 
 const details: Record<string, string[]> = {
+  "startup-mentoring": [
+    "DPIIT recognition and Startup India applications",
+    "Choosing a structure and setting up the company",
+    "Financial planning, models, and cap table",
+    "Preparing records for investor due diligence",
+  ],
   audit: [
     "Statutory audits of Company, LLP and Society",
     "Tax audits under the Income Tax Act",
@@ -222,6 +228,15 @@ export default function ServicesPage() {
                       </li>
                     ))}
                   </ul>
+                  {service.href && (
+                    <Link
+                      href={service.href}
+                      className="mt-5 inline-flex items-center gap-1.5 text-sm font-semibold text-navy transition-colors hover:text-saffron"
+                    >
+                      More about {service.title.toLowerCase()}
+                      <span aria-hidden="true" className="text-saffron">→</span>
+                    </Link>
+                  )}
                 </div>
               </div>
             </Reveal>

@@ -105,7 +105,16 @@ export default function AboutPage() {
             functions.
           </p>
           <p className="text-body mt-4 text-navy/75">
-            Our practice spans taxation and regulatory advisory — including
+            We work with startup founders on DPIIT recognition and Startup
+            India, company setup, fundraising readiness, and ongoing
+            mentoring — see our{" "}
+            <Link href="/startup-mentoring" className="text-saffron transition-colors hover:text-gold">
+              Startup Mentoring Services
+            </Link>
+            .
+          </p>
+          <p className="text-body mt-4 text-navy/75">
+            Our practice also spans taxation and regulatory advisory — including
             direct and indirect tax compliance, corporate and individual tax
             filing, and structured GST compliance covering GSTR data
             management, reconciliations, and zero-rated export filings;
@@ -192,8 +201,8 @@ export default function AboutPage() {
               </p>
               <p className="text-body mt-4 text-sm leading-relaxed text-navy/70">
                 CA Wafi Muhsin A. is the Founder of {siteConfig.name}. His
-                work covers taxation, audit, compliance, and advisory
-                engagements.
+                work covers startup mentoring, taxation, audit, and
+                compliance engagements.
               </p>
               <p className="text-body mt-3 text-sm leading-relaxed text-navy/70">
                 An Associate Member of the Institute of Chartered Accountants

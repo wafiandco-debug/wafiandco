@@ -3,7 +3,7 @@ export const siteConfig = {
   fullName: "WAFI & CO., Chartered Accountants",
   url: "https://www.wafiandco.com",
   description:
-    "Audit, Virtual CFO, GST, ITR, Incorporation, Certifications, Advisory, Corporate Restructuring, BPR and Accounting Services in Calicut, Kerala.",
+    "Startup Mentoring, Audit, Virtual CFO, GST, ITR, Incorporation, Certifications, Advisory, Corporate Restructuring, BPR and Accounting Services in Calicut, Kerala.",
   phone: "+91 90488 69699",
   phoneHref: "tel:+919048869699",
   // Backend recipient for form submissions (Contact + Career) — do not
@@ -34,13 +34,61 @@ export const founder = {
 
 export const navLinks = [
   { label: "Home", href: "/" },
+  { label: "Startups", href: "/startup-mentoring" },
   { label: "About", href: "/about" },
   { label: "Services", href: "/services" },
   { label: "Insights", href: "/insights" },
   { label: "Career", href: "/career" },
 ];
 
+// The four startup offerings, shown on the home page and the Startup
+// Mentoring page. Plain descriptions of the work only — ICAI's Code of Ethics
+// 2026 bars catchwords, claims of expertise, and any mention of fees.
+export const startupServices = [
+  {
+    slug: "dpiit-startup-india",
+    icon: "certifications",
+    title: "DPIIT recognition & Startup India",
+    body: "Assistance with applying for DPIIT recognition through the Startup India portal, and with the income-tax exemption available to eligible startups (Section 140 of the Income-tax Act, 2025, earlier Section 80-IAC), subject to the applicable conditions.",
+    readMore: {
+      label: "Read the Section 140 guide",
+      href: "/insights/section-140-startup-deduction-80iac-eligibility-guide",
+    },
+  },
+  {
+    slug: "company-setup",
+    icon: "incorporation",
+    title: "Company setup",
+    body: "Choosing between a private limited company, an LLP, and a one-person company; incorporation; and setting up registrations and compliance from the start.",
+    readMore: {
+      label: "Compare the three structures",
+      href: "/insights/private-limited-vs-llp-vs-opc-for-startups",
+    },
+  },
+  {
+    slug: "fundraising-readiness",
+    icon: "virtual-cfo",
+    title: "Fundraising readiness",
+    body: "Financial planning and models, cap table management, and preparing documentation and records for investor due diligence.",
+  },
+  {
+    slug: "ongoing-mentoring",
+    icon: "advisory",
+    title: "Ongoing mentoring",
+    body: "Regular mentoring sessions and Virtual CFO support covering budgeting, cash flow, and MIS reporting as the business grows.",
+    readMore: { label: "See Virtual CFO services", href: "/services#virtual-cfo" },
+  },
+];
+
 export const services = [
+  {
+    slug: "startup-mentoring",
+    title: "Startup Mentoring Services",
+    summary:
+      "Mentoring and advisory for startup founders — DPIIT recognition and Startup India, company setup, fundraising readiness, and ongoing mentoring.",
+    // Has its own page; every other service lives on /services.
+    href: "/startup-mentoring",
+  },
   {
     slug: "audit",
     title: "Audit",

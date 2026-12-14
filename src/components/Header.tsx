@@ -25,7 +25,7 @@ export default function Header() {
           />
         </Link>
 
-        <nav className="hidden md:flex items-center gap-8">
+        <nav className="hidden lg:flex items-center gap-8">
           {navLinks.map((link) => {
             const active =
               link.href === "/"
@@ -58,7 +58,7 @@ export default function Header() {
 
         <button
           type="button"
-          className="relative h-6 w-6 shrink-0 text-navy md:hidden"
+          className="relative h-6 w-6 shrink-0 text-navy lg:hidden"
           aria-label="Toggle menu"
           onClick={() => setOpen((v) => !v)}
         >
@@ -81,7 +81,7 @@ export default function Header() {
       </div>
 
       <div
-        className={`md:hidden overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out ${
+        className={`lg:hidden overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out ${
           open ? "max-h-[480px] border-t" : "max-h-0 border-t-0"
         }`}
       >

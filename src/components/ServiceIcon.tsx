@@ -1,4 +1,11 @@
 const paths: Record<string, React.ReactNode> = {
+  "startup-mentoring": (
+    <>
+      <path d="M12 3c3.2 2.2 5 5.4 5 9.2l-2.2 3.3H9.2L7 12.2C7 8.4 8.8 5.2 12 3Z" />
+      <circle cx="12" cy="10" r="1.6" />
+      <path d="M9.2 15.5 6.5 18M14.8 15.5l2.7 2.5M10 19l2 2 2-2" />
+    </>
+  ),
   audit: (
     <>
       <path d="M9 3h6l5 5v13H4V3h5Z" />

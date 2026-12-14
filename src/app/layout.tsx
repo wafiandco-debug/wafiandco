@@ -71,11 +71,11 @@ const robotoMono = Roboto_Mono({
 });
 
 const defaultDescription =
-  "WAFI & CO., Chartered Accountants — Audit, Virtual CFO, GST, ITR, Incorporation, Certifications, Advisory, and Accounting Services in Calicut, Kerala.";
+  "Startup mentoring and advisory in Kozhikode (Calicut), Kerala: DPIIT recognition, company setup, fundraising readiness. WAFI & CO., Chartered Accountants.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
-  title: "WAFI & CO. | Chartered Accountants",
+  title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
   description: defaultDescription,
   alternates: {
     types: {
@@ -94,7 +94,7 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "WAFI & CO. | Chartered Accountants",
+    title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
     description: defaultDescription,
     url: siteConfig.url,
     siteName: siteConfig.name,
@@ -102,7 +102,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "WAFI & CO. | Chartered Accountants",
+    title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
     description: defaultDescription,
   },
   appleWebApp: {
@@ -154,7 +154,9 @@ const organizationJsonLd = {
         "@type": "Service",
         name: service.title,
         description: service.summary,
-        url: `${siteConfig.url}/services#${service.slug}`,
+        url: service.href
+          ? `${siteConfig.url}${service.href}`
+          : `${siteConfig.url}/services#${service.slug}`,
       },
     })),
   },
