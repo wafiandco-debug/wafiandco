@@ -69,7 +69,7 @@ export default function Home() {
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
             Startup mentoring and advisory in{" "}
-            <span className="text-gradient-brand">Kozhikode, Kerala.</span>
+            <span className="text-gradient-brand">Kerala.</span>
           </h1>
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-xl font-garet text-lg tracking-wide text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered

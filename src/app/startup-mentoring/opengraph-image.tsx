@@ -7,7 +7,7 @@ export const contentType = ogImageContentType;
 export default function Image() {
   return renderOgCard({
     eyebrow: "Startup Mentoring",
-    headline: "Mentoring and advisory for startup founders in Kozhikode, Kerala",
+    headline: "Mentoring and advisory for startup founders in Kerala",
     path: "/startup-mentoring",
   });
 }

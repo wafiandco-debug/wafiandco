@@ -71,11 +71,11 @@ const robotoMono = Roboto_Mono({
 });
 
 const defaultDescription =
-  "Startup mentoring in Kozhikode (Calicut), Kerala: DPIIT recognition, entity formation, fundraising readiness. WAFI & CO., Chartered Accountants.";
+  "Startup mentoring and advisory in Kerala: DPIIT recognition, entity formation, fundraising readiness. WAFI & CO., Chartered Accountants.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
-  title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
+  title: "Startup Mentoring Services in Kerala | WAFI & CO.",
   description: defaultDescription,
   alternates: {
     types: {
@@ -94,7 +94,7 @@ export const metadata: Metadata = {
     },
   },
   openGraph: {
-    title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
+    title: "Startup Mentoring Services in Kerala | WAFI & CO.",
     description: defaultDescription,
     url: siteConfig.url,
     siteName: siteConfig.name,
@@ -102,7 +102,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "Startup Mentoring Services in Kozhikode | WAFI & CO.",
+    title: "Startup Mentoring Services in Kerala | WAFI & CO.",
     description: defaultDescription,
   },
   appleWebApp: {

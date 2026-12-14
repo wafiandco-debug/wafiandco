@@ -11,9 +11,9 @@ import FaqAccordion from "@/components/FaqAccordion";
 // of fees (including "free"). Keep it that way when editing.
 
 const url = `${siteConfig.url}/startup-mentoring`;
-const title = "Startup Mentoring Services in Kozhikode, Kerala | WAFI & CO.";
+const title = "Startup Mentoring Services in Kerala | WAFI & CO.";
 const description =
-  "Mentoring and advisory for startup founders in Kozhikode, Kerala: DPIIT and Startup India, entity formation, fundraising readiness and ongoing mentoring.";
+  "Mentoring and advisory for startup founders in Kerala: DPIIT and Startup India, entity formation, fundraising readiness and ongoing mentoring.";
 
 export const metadata: Metadata = {
   title,
@@ -121,7 +121,7 @@ export default function StartupMentoringPage() {
           </p>
           <h1 className="animate-in animate-in-delay-1 mt-4 max-w-3xl font-serif text-4xl leading-tight sm:text-5xl">
             Mentoring and advisory for startup founders in{" "}
-            <span className="text-gradient-brand">Kozhikode, Kerala.</span>
+            <span className="text-gradient-brand">Kerala.</span>
           </h1>
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-2xl text-lg text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered
