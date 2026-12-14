@@ -71,7 +71,7 @@ const robotoMono = Roboto_Mono({
 });
 
 const defaultDescription =
-  "Startup mentoring and advisory in Kozhikode (Calicut), Kerala: DPIIT recognition, company setup, fundraising readiness. WAFI & CO., Chartered Accountants.";
+  "Startup mentoring in Kozhikode (Calicut), Kerala: DPIIT recognition, entity formation, fundraising readiness. WAFI & CO., Chartered Accountants.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),

@@ -106,7 +106,7 @@ export default function AboutPage() {
           </p>
           <p className="text-body mt-4 text-navy/75">
             We work with startup founders on DPIIT recognition and Startup
-            India, company setup, fundraising readiness, and ongoing
+            India, entity formation, fundraising readiness, and ongoing
             mentoring — see our{" "}
             <Link href="/startup-mentoring" className="text-saffron transition-colors hover:text-gold">
               Startup Mentoring Services

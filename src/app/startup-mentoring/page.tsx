@@ -13,7 +13,7 @@ import FaqAccordion from "@/components/FaqAccordion";
 const url = `${siteConfig.url}/startup-mentoring`;
 const title = "Startup Mentoring Services in Kozhikode, Kerala | WAFI & CO.";
 const description =
-  "Mentoring and advisory for startup founders in Kozhikode, Kerala: DPIIT and Startup India, company setup, fundraising readiness and ongoing mentoring.";
+  "Mentoring and advisory for startup founders in Kozhikode, Kerala: DPIIT and Startup India, entity formation, fundraising readiness and ongoing mentoring.";
 
 export const metadata: Metadata = {
   title,
@@ -29,7 +29,7 @@ const faqs = [
   {
     question: "What does startup mentoring cover?",
     answer:
-      "Here, startup mentoring means regular guidance for founders on the financial, company-structure, and compliance side of building a business — from DPIIT recognition and company setup to fundraising readiness and ongoing support as the business grows.",
+      "Here, startup mentoring means regular guidance for founders on the financial, company-structure, and compliance side of building a business — from DPIIT recognition and entity formation to fundraising readiness and ongoing support as the business grows.",
   },
   {
     question: "What is DPIIT recognition, and why do startups apply for it?",
@@ -126,7 +126,7 @@ export default function StartupMentoringPage() {
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-2xl text-lg text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered
             Accountants works with startup founders on DPIIT recognition and
-            Startup India, company setup, fundraising readiness, and ongoing
+            Startup India, entity formation, fundraising readiness, and ongoing
             mentoring. Sessions are held at our Kozhikode office or online.
           </p>
           <div className="animate-in animate-in-delay-3 mt-10 flex flex-wrap gap-4">

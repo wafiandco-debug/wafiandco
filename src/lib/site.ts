@@ -56,9 +56,9 @@ export const startupServices = [
     },
   },
   {
-    slug: "company-setup",
+    slug: "entity-formation",
     icon: "incorporation",
-    title: "Company setup",
+    title: "Entity Formation",
     body: "Choosing between a private limited company, an LLP, and a one-person company; incorporation; and setting up registrations and compliance from the start.",
     readMore: {
       label: "Compare the three structures",
@@ -85,7 +85,7 @@ export const services = [
     slug: "startup-mentoring",
     title: "Startup Mentoring Services",
     summary:
-      "Mentoring and advisory for startup founders — DPIIT recognition and Startup India, company setup, fundraising readiness, and ongoing mentoring.",
+      "Mentoring and advisory for startup founders — DPIIT recognition and Startup India, entity formation, fundraising readiness, and ongoing mentoring.",
     // Has its own page; every other service lives on /services.
     href: "/startup-mentoring",
   },

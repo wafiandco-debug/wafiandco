@@ -74,7 +74,7 @@ export default function Home() {
           <p className="text-body animate-in animate-in-delay-2 mt-6 max-w-xl font-garet text-lg tracking-wide text-white/80">
             <span className="font-bold">{siteConfig.name}</span>, Chartered
             Accountants works with startup founders on DPIIT recognition,
-            company setup, fundraising readiness, and ongoing mentoring. The
+            entity formation, fundraising readiness, and ongoing mentoring. The
             firm also provides audit, tax, GST, accounting, and related
             services.
           </p>
@@ -104,7 +104,7 @@ export default function Home() {
               </h2>
               <p className="text-body mt-4 max-w-3xl text-navy/85">
                 Mentoring and advisory for startup founders, from recognition
-                and company setup to fundraising readiness and ongoing
+                and entity formation to fundraising readiness and ongoing
                 support.
               </p>
             </div>
