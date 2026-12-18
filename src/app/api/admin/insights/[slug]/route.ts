@@ -1,5 +1,5 @@
 import { NextResponse, after } from "next/server";
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { supabaseAdmin } from "@/lib/supabase";
 import { sanitizeArticleHtml } from "@/lib/sanitizeArticleHtml";
 import { submitToIndexNow } from "@/lib/indexnow";
@@ -50,6 +50,7 @@ export async function PUT(
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   revalidatePath(`/insights/${slug}`);
+  revalidateTag("insights", { expire: 0 });
   revalidatePath("/insights");
   revalidatePath("/sitemap.xml");
   revalidatePath("/feed.xml");
@@ -76,6 +77,7 @@ export async function DELETE(
   if (error) return NextResponse.json({ error: error.message }, { status: 500 });
 
   revalidatePath(`/insights/${slug}`);
+  revalidateTag("insights", { expire: 0 });
   revalidatePath("/insights");
   revalidatePath("/sitemap.xml");
   revalidatePath("/feed.xml");

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { getInsights, INSIGHTS_PER_PAGE } from "@/lib/insights";
+import { getInsightsList, INSIGHTS_PER_PAGE } from "@/lib/insights";
 import { siteConfig } from "@/lib/site";
 import Reveal from "@/components/Reveal";
 
@@ -23,7 +23,7 @@ export async function generateMetadata({
   searchParams: Promise<{ page?: string }>;
 }): Promise<Metadata> {
   const { page: pageParam } = await searchParams;
-  const allInsights = await getInsights();
+  const allInsights = await getInsightsList();
   const totalPages = Math.max(1, Math.ceil(allInsights.length / PER_PAGE));
   const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);
 
@@ -77,7 +77,7 @@ export default async function InsightsPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const { page: pageParam } = await searchParams;
-  const allInsights = await getInsights();
+  const allInsights = await getInsightsList();
 
   const totalPages = Math.max(1, Math.ceil(allInsights.length / PER_PAGE));
   const page = Math.min(Math.max(1, Number(pageParam) || 1), totalPages);

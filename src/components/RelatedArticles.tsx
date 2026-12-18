@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { getInsights, type Insight } from "@/lib/insights";
+import { getInsightsList, type Insight } from "@/lib/insights";
 
 function pickRelated(all: Insight[], current: Insight, max: number): Insight[] {
   const others = all.filter((post) => post.slug !== current.slug);
@@ -9,7 +9,7 @@ function pickRelated(all: Insight[], current: Insight, max: number): Insight[] {
 }
 
 export default async function RelatedArticles({ current }: { current: Insight }) {
-  const all = await getInsights();
+  const all = await getInsightsList();
   const related = pickRelated(all, current, 3);
 
   if (related.length === 0) return null;

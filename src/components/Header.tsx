@@ -50,6 +50,12 @@ export default function Header() {
           })}
           <div className="flex items-center gap-2 xl:gap-3">
             <Link
+              href="/contact"
+              className="rounded-full bg-gradient-navy bg-[length:150%_150%] bg-left px-5 py-2 text-sm font-medium text-white shadow-sm transition-[background-position,box-shadow] duration-300 hover:bg-right hover:shadow-md"
+            >
+              Get in touch
+            </Link>
+            <Link
               href="/staff/login"
               aria-label="Staff login"
               title="Staff login"
@@ -60,12 +66,6 @@ export default function Header() {
                 <path d="M8 11V8a4 4 0 0 1 8 0v3" />
               </svg>
               <span className="hidden xl:inline">Staff login</span>
-            </Link>
-            <Link
-              href="/contact"
-              className="rounded-full bg-gradient-navy bg-[length:150%_150%] bg-left px-5 py-2 text-sm font-medium text-white shadow-sm transition-[background-position,box-shadow] duration-300 hover:bg-right hover:shadow-md"
-            >
-              Get in touch
             </Link>
           </div>
         </nav>

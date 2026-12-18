@@ -1,4 +1,4 @@
-import { getInsights } from "@/lib/insights";
+import { getInsightsList } from "@/lib/insights";
 import { siteConfig } from "@/lib/site";
 
 export const revalidate = 60;
@@ -13,7 +13,7 @@ function escapeXml(value: string): string {
 }
 
 export async function GET() {
-  const insights = await getInsights();
+  const insights = await getInsightsList();
 
   const items = insights
     .map((post) => {

@@ -1,5 +1,5 @@
 import type { MetadataRoute } from "next";
-import { getInsights, INSIGHTS_PER_PAGE } from "@/lib/insights";
+import { getInsightsList, INSIGHTS_PER_PAGE } from "@/lib/insights";
 import { siteConfig } from "@/lib/site";
 
 // revalidate alone wasn't reliably picking up new articles (same caching
@@ -10,7 +10,7 @@ import { siteConfig } from "@/lib/site";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const insights = await getInsights();
+  const insights = await getInsightsList();
 
   const staticRoutes: MetadataRoute.Sitemap = [
     "",
