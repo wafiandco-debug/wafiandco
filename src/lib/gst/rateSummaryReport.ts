@@ -1,10 +1,10 @@
-import { formatIsoDate } from "./dates";
 import { KIND_LABELS } from "./fields";
 import type { RateSummary } from "./rateSummary";
 import { stateName } from "./states";
 import type { Bucket } from "./rateSummary";
 import type { CellInput, WSheet } from "./writeXlsx";
 import { colName, isoToSerial, writeXlsx } from "./writeXlsx";
+import { fileCheckRows } from "./reportCommon";
 import type { PreparedTable } from "./types";
 
 export interface ReportContext {
@@ -211,7 +211,6 @@ export function buildRateSummaryReport(ctx: ReportContext): Uint8Array {
   ]);
 
   // ---------- Data checks ----------
-  const c = prepared.controls;
   const checks: CellInput[][] = [
     [{ v: "Data checks and settings", s: "title" }],
     [{ v: "What was found in the file, what was changed, and the settings behind the figures.", s: "subtitle" }],
@@ -227,47 +226,7 @@ export function buildRateSummaryReport(ctx: ReportContext): Uint8Array {
   }
   for (const line of ctx.columnsUsed) checks.push([{ v: "Column", s: "label" }, { v: line, s: "text" }]);
   checks.push([]);
-  checks.push([{ v: "Control totals", s: "section" }]);
-  checks.push([{ v: "Rows read below the headings", s: "label" }, { v: c.rowsRead, s: "int" }]);
-  checks.push([{ v: "Rows used", s: "label" }, { v: c.rowsUsed, s: "int" }]);
-  checks.push([{ v: "Set aside: total or sub-total rows", s: "label" }, { v: c.excluded.total, s: "int" }]);
-  checks.push([{ v: "Set aside: repeated headings", s: "label" }, { v: c.excluded["repeated-header"], s: "int" }]);
-  checks.push([{ v: "Set aside: headings or notes", s: "label" }, { v: c.excluded.note, s: "int" }]);
-  checks.push([{ v: "Set aside: no invoice number and no amounts", s: "label" }, { v: c.excluded["no-data"], s: "int" }]);
-  checks.push([{ v: "Blank rows skipped", s: "label" }, { v: c.blankRows, s: "int" }]);
-  checks.push([
-    { v: "File's own total row", s: "label" },
-    { v: c.totalsAgree === null ? "The file has no total row" : c.totalsAgree ? "Agrees with the rows used" : "DIFFERS from the rows used", s: c.totalsAgree === false ? "bad" : "text" },
-  ]);
-  checks.push([]);
-  checks.push([{ v: "Issues found", s: "section" }]);
-  checks.push(["Level", "Issue", "Source row", "Detail"].map((h) => ({ v: h, s: "header" as const })));
-  let listed = 0;
-  const LABEL = { must: "Must fix", review: "Review", info: "Information" } as const;
-  for (const g of prepared.issues) {
-    for (const r of g.rows) {
-      if (listed++ >= 5000) break;
-      checks.push([{ v: LABEL[g.severity], s: g.severity }, { v: g.title, s: "text" }, { v: r.row, s: "int" }, { v: r.detail ?? "", s: "text" }]);
-    }
-  }
-  if (listed === 0) checks.push([{ v: "No issues found", s: "good" }]);
-  checks.push([]);
-  checks.push([{ v: "Changes made while tidying (counts)", s: "section" }]);
-  const CH: Record<string, string> = {
-    "gstin-cleaned": "GSTINs tidied",
-    "invoice-no-cleaned": "Invoice numbers tidied",
-    "date-converted": "Dates converted",
-    "amount-converted": "Amounts converted from text",
-    "text-cleaned": "Names tidied",
-  };
-  for (const [k, n] of Object.entries(prepared.changeCounts)) checks.push([{ v: CH[k] ?? k, s: "label" }, { v: n, s: "int" }]);
-  if (prepared.excluded.length) {
-    checks.push([]);
-    checks.push([{ v: "Rows set aside", s: "section" }]);
-    checks.push(["Source row", "Reason", "What the row held"].map((h) => ({ v: h, s: "header" as const })));
-    const REASON: Record<string, string> = { total: "Total row", "repeated-header": "Repeated heading", note: "Heading or note", "no-data": "No invoice number and no amounts" };
-    for (const e of prepared.excluded.slice(0, 2000)) checks.push([{ v: e.row, s: "int" }, { v: REASON[e.reason], s: "text" }, { v: e.preview, s: "text" }]);
-  }
+  checks.push(...fileCheckRows(prepared));
 
   // ---------- Summary (first sheet) ----------
   const T = rateTable.totalRow;
@@ -411,6 +370,5 @@ export function buildRateSummaryReport(ctx: ReportContext): Uint8Array {
   sheets.push({ name: "Cleaned data", rows: dataRows, colWidths: [10, 13, 18, 18, 30, 8, 18, 16, 16, 16, 14, 18, 14], freeze: { rows: 4 }, autoFilter: `A4:M${Math.max(dataLast, 5)}`, tabColor: "8E98AB" });
   sheets.push({ name: "Data checks", rows: checks, colWidths: [40, 46, 12, 60], tabColor: "8E98AB", landscape: false });
 
-  void formatIsoDate;
   return writeXlsx(sheets, { title: "Rate-wise Output Summary", creator: ctx.preparedBy });
 }

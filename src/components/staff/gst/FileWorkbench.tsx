@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type ChangeEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import { FIELDS, KIND_LABELS, requiredFields } from "@/lib/gst/fields";
 import { guessMapping } from "@/lib/gst/mapping";
@@ -43,10 +43,12 @@ interface Props {
   defaultKind: FileKind;
   /** Shown below the data check once the file is ready to use (no missing columns). */
   children?: (ctx: WorkbenchContext) => ReactNode;
+  /** Called with the loaded file once it has no missing columns and no Must-fix items, and with null otherwise. */
+  onReady?: (ctx: WorkbenchContext | null) => void;
 }
 
 /** Loads a file in the browser, finds the table, confirms the columns and runs the data check. */
-export default function FileWorkbench({ tool, kinds, defaultKind, children }: Props) {
+export default function FileWorkbench({ tool, kinds, defaultKind, children, onReady }: Props) {
   const [kind, setKind] = useState<FileKind>(defaultKind);
   const [fy, setFy] = useState<number | undefined>(undefined);
   const [workbook, setWorkbook] = useState<RawWorkbook | null>(null);
@@ -79,10 +81,21 @@ export default function FileWorkbench({ tool, kinds, defaultKind, children }: Pr
         : [],
     [chosen, mapping],
   );
-  const ctx: WorkbenchContext | null =
-    workbook && chosen && prepared
-      ? { kind, financialYear: fy, fileName: workbook.fileName, chosen, mapping, prepared, columnsUsed }
-      : null;
+  const ctx = useMemo<WorkbenchContext | null>(
+    () =>
+      workbook && chosen && prepared
+        ? { kind, financialYear: fy, fileName: workbook.fileName, chosen, mapping, prepared, columnsUsed }
+        : null,
+    [workbook, chosen, prepared, kind, fy, mapping, columnsUsed],
+  );
+  const readyCtx = ctx && ctx.prepared.ready && ctx.prepared.missingColumns.length === 0 ? ctx : null;
+  const onReadyRef = useRef(onReady);
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  });
+  useEffect(() => {
+    onReadyRef.current?.(readyCtx);
+  }, [readyCtx]);
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];

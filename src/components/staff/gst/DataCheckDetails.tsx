@@ -45,7 +45,7 @@ export default function DataCheckDetails({ prepared }: { prepared: PreparedTable
             <div className="mt-5 overflow-x-auto">
               <table className="w-full min-w-[480px] text-sm">
                 <thead className="text-left text-xs uppercase tracking-wide text-navy/50">
-                  <tr><th className="py-1 pr-4">Total of rows used</th><th className="py-1 pr-4 text-right">₹</th>{prepared.controls.sourceTotal && <th className="py-1 text-right">File's own total row ₹</th>}</tr>
+                  <tr><th className="py-1 pr-4">Total of rows used</th><th className="py-1 pr-4 text-right">₹</th>{prepared.controls.sourceTotal && <th className="py-1 text-right">File&apos;s own total row ₹</th>}</tr>
                 </thead>
                 <tbody>
                   {(
@@ -75,7 +75,7 @@ export default function DataCheckDetails({ prepared }: { prepared: PreparedTable
                 </tbody>
               </table>
               {prepared.controls.totalsAgree === true && (
-                <p className="mt-3 text-sm text-emerald-700">The file's own total agrees with the rows used.</p>
+                <p className="mt-3 text-sm text-emerald-700">The file&apos;s own total agrees with the rows used.</p>
               )}
               {prepared.controls.totalsAgree === null && (
                 <p className="mt-3 text-sm text-navy/60">This file has no total row to compare with.</p>

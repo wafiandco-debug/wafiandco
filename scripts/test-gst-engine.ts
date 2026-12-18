@@ -13,8 +13,10 @@ import { rankSheets } from "../src/lib/gst/table";
 import { buildRateSummary, snapRate } from "../src/lib/gst/rateSummary";
 import { buildRateSummaryReport } from "../src/lib/gst/rateSummaryReport";
 import { stateCodeFromText } from "../src/lib/gst/states";
+import { buildReconReport, reconReportFileName } from "../src/lib/gst/reconcileReport";
+import { buildDocs, diffChars, finalize, levenshtein, numberCore, reconcile, type Decision } from "../src/lib/gst/reconcile";
 import { isoToSerial, writeXlsx } from "../src/lib/gst/writeXlsx";
-import type { FileKind, PreparedTable, RawWorkbook } from "../src/lib/gst/types";
+import type { CleanRow, FileKind, PreparedTable, RawWorkbook } from "../src/lib/gst/types";
 
 let failures = 0;
 let passes = 0;
@@ -503,6 +505,251 @@ function assertWellFormed(xml: string, name: string) {
   ok(wb.sheets[0].name !== wb.sheets[1].name, "duplicate sheet names made unique");
   eq(wb.sheets[0].rows[0][0], "badchar & <tag>", "control characters dropped, symbols kept");
   eq(isoToSerial("2025-04-15"), 45762, "date to Excel serial");
+}
+
+// ======================= Tool 2: input reconciliation =======================
+console.log("== Input reconciliation: matching ==");
+const GS1 = "32AABCU9603R1ZM", GS2 = "29AAACR5055K1ZK", GS3 = "33AAACR5055K1Z5";
+let rowNo = 0;
+const R = (o: Partial<CleanRow> & { gstin: string; invoiceNo: string; taxable: number; tax?: number; date?: string }): CleanRow => {
+  const tax = o.tax ?? Math.round(o.taxable * 0.18);
+  const half = Math.round(tax / 2);
+  return {
+    srcRow: ++rowNo, gstin: o.gstin, partyName: o.partyName ?? "", invoiceNo: o.invoiceNo,
+    invoiceKey: invoiceKey(o.invoiceNo), date: o.date ?? "2025-04-10", taxable: o.taxable,
+    igst: o.igst ?? 0, cgst: o.igst ? 0 : half, sgst: o.igst ? 0 : tax - half, cess: 0, invoiceValue: null,
+    rate: 18, pos: "", reverseCharge: null, docType: o.docType ?? "", itc: o.itc ?? "", period: "",
+  };
+};
+{
+  rowNo = 0;
+  const b2b: CleanRow[] = [
+    R({ gstin: GS1, invoiceNo: "A-1", taxable: 100000 }),                         // exact
+    R({ gstin: GS1, invoiceNo: "A-2", taxable: 200000 }),                         // within tolerance
+    R({ gstin: GS1, invoiceNo: "A-3", taxable: 300000 }),                         // differs
+    R({ gstin: GS1, invoiceNo: "45", taxable: 400000 }),                          // similar number (core)
+    R({ gstin: GS1, invoiceNo: "INV451", taxable: 500000 }),                      // similar number (one character)
+    R({ gstin: GS2, invoiceNo: "Q-100", taxable: 600000, date: "2025-05-02" }),   // number differs, amount agrees
+    R({ gstin: GS2, invoiceNo: "ZZ-9", taxable: 700000 }),                        // gstin differs in books
+    R({ gstin: GS3, invoiceNo: "ONLY2B", taxable: 800000, itc: "No" }),           // only in 2B, ITC not available
+    R({ gstin: GS1, invoiceNo: "CN-1", taxable: 50000, docType: "Credit Note" }), // credit note, positive in 2B
+    R({ gstin: GS1, invoiceNo: "M-1", taxable: 100000 }), R({ gstin: GS1, invoiceNo: "M-1", taxable: 100000 }), // two rate lines
+  ];
+  b2b[1].igst = 0;
+  const books: CleanRow[] = [
+    R({ gstin: GS1, invoiceNo: "A-1", taxable: 100000 }),
+    R({ gstin: GS1, invoiceNo: "A/2", taxable: 200000, tax: Math.round(200000 * 0.18) + 50 }),  // 50 paise out
+    R({ gstin: GS1, invoiceNo: "A-3", taxable: 290000 }),
+    R({ gstin: GS1, invoiceNo: "INV-45", taxable: 400000 }),
+    R({ gstin: GS1, invoiceNo: "INV4515", taxable: 500000 }),
+    R({ gstin: GS2, invoiceNo: "Q-101", taxable: 600000, date: "2025-05-20" }),
+    R({ gstin: GS3, invoiceNo: "ZZ-9", taxable: 700000 }),
+    R({ gstin: GS1, invoiceNo: "ONLYBOOKS", taxable: 900000 }),
+    R({ gstin: GS1, invoiceNo: "CN-1", taxable: -50000 }),
+    R({ gstin: GS1, invoiceNo: "M-1", taxable: 200000 }),
+  ];
+  const d2 = buildDocs(b2b, "gstr2b"), db = buildDocs(books, "books");
+  eq(d2.length, 10, "2B: two rate lines of one invoice become one document");
+  eq(d2.find((d) => d.invoiceNo === "M-1")!.taxable, 200000, "2B: the two lines are added together");
+  eq(d2.find((d) => d.invoiceNo === "M-1")!.srcRows.length, 2, "2B: both source rows are kept");
+  eq(d2.find((d) => d.invoiceNo === "CN-1")!.taxable, -50000, "2B credit note is flipped to negative to compare with the books");
+  const rec = reconcile(d2, db, 100);
+  const names = (ps: { a: { invoiceNo: string } }[]) => ps.map((p) => p.a.invoiceNo).sort();
+  eq(names(rec.matched), ["A-1", "A-2", "CN-1", "M-1"], "matched: exact, within tolerance, credit note, summed lines");
+  eq(names(rec.differences), ["A-3"], "same invoice, amount differs beyond tolerance");
+  eq(rec.proposals.map((p) => [p.a.invoiceNo, p.b.invoiceNo, p.reason]).sort(), [
+    ["45", "INV-45", "number-similar-amount-agrees"],
+    ["INV451", "INV4515", "number-similar-amount-agrees"],
+    ["Q-100", "Q-101", "number-similar-amount-agrees"],
+    ["ZZ-9", "ZZ-9", "gstin-differs"],
+  ].sort(), "near-matches proposed with the right reasons");
+  eq(rec.only2b.map((d) => d.invoiceNo), ["ONLY2B"], "only in GSTR-2B");
+  eq(rec.onlyBooks.map((d) => d.invoiceNo), ["ONLYBOOKS"], "only in books");
+  eq(reconcile(d2, db, 0).matched.length, 3, "tolerance 0: the 50 paise difference becomes a difference, not a match");
+  eq(rec.matched.find((p) => p.a.invoiceNo === "A-2")!.taxDiff, -50, "the small difference is kept, not hidden");
+
+  console.log("== Input reconciliation: decisions and tie-out ==");
+  const ids = Object.fromEntries(rec.proposals.map((p) => [p.a.invoiceNo, p.id]));
+  const fin = finalize(rec, {
+    [ids["45"]]: { choice: "same", remark: "supplier used the old series" },
+    [ids["INV451"]]: { choice: "different", remark: "" },
+    [ids["Q-100"]]: { choice: "skip", remark: "" },
+  }, { name: "Test Staff", on: "2026-01-05" });
+  eq(fin.manual.map((m) => [m.a.invoiceNo, m.by, m.remark]), [["45", "Test Staff", "supplier used the old series"]], "confirmed pair is recorded with the staff name and remark");
+  eq(fin.rejected.map((p) => p.a.invoiceNo), ["INV451"], "rejected pair is listed");
+  eq(fin.pending.map((p) => p.a.invoiceNo).sort(), ["Q-100", "ZZ-9"], "skipped and undecided pairs stay pending");
+  eq(fin.only2b.map((d) => d.invoiceNo).sort(), ["INV451", "ONLY2B"], "rejected 2B side joins 'only in 2B'");
+  eq(fin.onlyBooks.map((d) => d.invoiceNo).sort(), ["INV4515", "ONLYBOOKS"], "rejected books side joins 'only in books'");
+  ok(fin.tieOut.ok, "tie-out passes: " + fin.tieOut.differences.join("; "));
+  eq(fin.explanation.unexplained, 0, "no unexplained ITC difference");
+  eq(fin.totals.tax2b - fin.totals.taxBooks,
+    fin.explanation.only2b + fin.explanation.onlyBooks + fin.explanation.differences + fin.explanation.pending + fin.explanation.manual + fin.explanation.withinTolerance,
+    "the ITC difference is the sum of its named causes");
+  eq(fin.totals.itcNotAvailable.docs, 1, "2B entries marked ITC not available are counted");
+  eq(fin.multiRow.length, 1, "the summed two-line invoice is listed for checking");
+  eq([...b2b, ...books].length, 21, "test data sanity");
+  const rowsInDocs = [...d2, ...db].reduce((n, d) => n + d.srcRows.length, 0);
+  eq(rowsInDocs, 21, "every source row is in exactly one document");
+}
+{
+  // Greedy: two 2B documents want the same books document; only one gets it.
+  rowNo = 100;
+  const d2 = buildDocs([R({ gstin: GS1, invoiceNo: "X-12", taxable: 100000 }), R({ gstin: GS1, invoiceNo: "X-13", taxable: 100000 })], "gstr2b");
+  const db = buildDocs([R({ gstin: GS1, invoiceNo: "12", taxable: 100000 })], "books");
+  const rec = reconcile(d2, db, 100);
+  eq(rec.proposals.length, 1, "one books document is proposed to only one 2B document");
+  eq(rec.only2b.length, 1, "the other stays unmatched");
+  eq(rec.proposals[0].otherCandidates, 0, "no other candidates for the winner");
+  // Different amounts with different numbers: not proposed.
+  const rec2 = reconcile(buildDocs([R({ gstin: GS1, invoiceNo: "P-1", taxable: 100000 })], "gstr2b"), buildDocs([R({ gstin: GS1, invoiceNo: "Q-900", taxable: 555000 })], "books"), 100);
+  eq([rec2.proposals.length, rec2.only2b.length, rec2.onlyBooks.length], [0, 1, 1], "unrelated invoices are not proposed");
+  // Amount agrees, number differs, but dates far apart: not proposed.
+  const rec3 = reconcile(buildDocs([R({ gstin: GS1, invoiceNo: "P-1", taxable: 100000, date: "2025-04-10" })], "gstr2b"), buildDocs([R({ gstin: GS1, invoiceNo: "Q-900", taxable: 100000, date: "2025-09-10" })], "books"), 100);
+  eq(rec3.proposals.length, 0, "same amount months apart is not proposed");
+  // A credit note is never matched with an invoice of the same number.
+  const rec4 = reconcile(buildDocs([R({ gstin: GS1, invoiceNo: "7", taxable: 100000 })], "gstr2b"), buildDocs([R({ gstin: GS1, invoiceNo: "7", taxable: -100000 })], "books"), 100);
+  eq([rec4.matched.length, rec4.only2b.length, rec4.onlyBooks.length], [0, 1, 1], "invoice and credit note with the same number stay apart");
+}
+console.log("== Input reconciliation: month-wise and random data ==");
+{
+  rowNo = 200;
+  const d2 = buildDocs([R({ gstin: GS1, invoiceNo: "J-1", taxable: 100000, date: "2025-04-30" }), R({ gstin: GS1, invoiceNo: "J-2", taxable: 100000, date: "2025-05-03" })], "gstr2b");
+  const db = buildDocs([R({ gstin: GS1, invoiceNo: "J-1", taxable: 100000, date: "2025-05-01" }), R({ gstin: GS1, invoiceNo: "J-2", taxable: 100000, date: "2025-05-03" }), R({ gstin: GS2, invoiceNo: "B-1", taxable: 50000, date: "2025-06-01" })], "books");
+  const fin = finalize(reconcile(d2, db, 100), {}, { name: "T", on: "x" });
+  eq(fin.months.map((m) => m.label), ["Apr 2025", "May 2025", "Jun 2025"], "months in date order");
+  eq(fin.months[0].timing, 1, "an invoice dated in a different month in the books is counted as a timing difference");
+  eq(fin.months.find((m) => m.key === "2025-06")!.onlyBooks, -9000, "only-in-books ITC is negative in its month");
+  ok(fin.tieOut.ok, "month tie-out passes");
+}
+{
+  // Random data: the tie-out must always hold, whatever the data.
+  let seed = 12345;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  rowNo = 1000;
+  const sup = [GS1, GS2, GS3];
+  const a: CleanRow[] = [], b: CleanRow[] = [];
+  for (let i = 0; i < 400; i++) {
+    const g = sup[Math.floor(rnd() * 3)];
+    const no = `${["INV", "A-", "", "S/"][Math.floor(rnd() * 4)]}${Math.floor(rnd() * 120)}`;
+    const taxable = Math.round(rnd() * 900000) + 100;
+    const date = `2025-${String(4 + Math.floor(rnd() * 6)).padStart(2, "0")}-${String(1 + Math.floor(rnd() * 27)).padStart(2, "0")}`;
+    const credit = rnd() < 0.1;
+    if (rnd() < 0.8) a.push(R({ gstin: g, invoiceNo: no, taxable: credit ? Math.abs(taxable) : taxable, date, docType: credit ? "Credit Note" : "" }));
+    if (rnd() < 0.8) b.push(R({ gstin: g, invoiceNo: rnd() < 0.2 ? no + "1" : no, taxable: (credit ? -1 : 1) * (taxable + (rnd() < 0.2 ? Math.floor(rnd() * 500) : 0)), date }));
+  }
+  const rec = reconcile(buildDocs(a, "gstr2b"), buildDocs(b, "books"), 100);
+  const decisions: Record<string, Decision> = {};
+  rec.proposals.forEach((p, i) => (decisions[p.id] = { choice: (["same", "different", "skip"] as const)[i % 3], remark: "" }));
+  const fin = finalize(rec, decisions, { name: "T", on: "x" });
+  ok(fin.tieOut.ok, "400 random rows each side: tie-out holds (" + fin.tieOut.differences.join("; ") + ")");
+  eq(fin.explanation.unexplained, 0, "random data: nothing unexplained");
+  ok(rec.proposals.length > 5 && rec.matched.length > 50, `random data exercised the matcher (${rec.matched.length} matched, ${rec.proposals.length} proposed)`);
+  eq(new Set([...rec.proposals.map((p) => p.a.id), ...rec.matched.map((p) => p.a.id), ...rec.differences.map((p) => p.a.id), ...rec.only2b.map((d) => d.id)]).size, rec.docs2b.length, "every 2B document is in exactly one group");
+  eq(new Set([...rec.proposals.map((p) => p.b.id), ...rec.matched.map((p) => p.b.id), ...rec.differences.map((p) => p.b.id), ...rec.onlyBooks.map((d) => d.id)]).size, rec.docsBooks.length, "every books document is in exactly one group");
+}
+console.log("== Input reconciliation: Excel report ==");
+function validateXlsx(bytes: Uint8Array, label: string): Record<string, Uint8Array> {
+  const parts = unzipSync(bytes);
+  for (const [path, data] of Object.entries(parts)) if (path.endsWith(".xml") || path.endsWith(".rels")) assertWellFormed(strFromU8(data), `${label} ${path}`);
+  const xfCount = Number(strFromU8(parts["xl/styles.xml"]).match(/<cellXfs count="(\d+)"/)![1]);
+  const sstCount = Number(strFromU8(parts["xl/sharedStrings.xml"]).match(/uniqueCount="(\d+)"/)![1]);
+  const sheetFiles = Object.keys(parts).filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/.test(p));
+  for (const p of sheetFiles) {
+    const x = strFromU8(parts[p]);
+    let prevRow = 0;
+    for (const rm of x.matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+      const rn = Number(rm[1]);
+      if (rn <= prevRow) ok(false, `${label} ${p}: rows not ascending at ${rn}`);
+      prevRow = rn;
+      let prevCol = -1;
+      for (const cm of rm[2].matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(\/?)>/g)) {
+        const col = cm[1].split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+        if (col <= prevCol) ok(false, `${label} ${p}: cells out of order in row ${rn}`);
+        if (Number(cm[2]) !== rn) ok(false, `${label} ${p}: cell in the wrong row`);
+        prevCol = col;
+        const s = cm[3].match(/ s="(\d+)"/);
+        if (s && Number(s[1]) >= xfCount) ok(false, `${label} ${p}: style ${s[1]} does not exist`);
+      }
+      for (const sm of rm[2].matchAll(/t="s"><v>(\d+)<\/v>/g)) if (Number(sm[1]) >= sstCount) ok(false, `${label} ${p}: string ${sm[1]} does not exist`);
+    }
+    const merges = [...x.matchAll(/<mergeCell ref="([A-Z]+\d+:[A-Z]+\d+)"/g)].map((m) => m[1]);
+    eq(new Set(merges).size, merges.length, `${label} ${p}: no merge listed twice`);
+    // No two merges may overlap.
+    const cells = new Set<string>();
+    let overlap = false;
+    for (const m of merges) {
+      const [s1, s2] = m.split(":");
+      const c1 = s1.match(/([A-Z]+)(\d+)/)!, c2 = s2.match(/([A-Z]+)(\d+)/)!;
+      const ci = (c: string) => c.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+      for (let r = Number(c1[2]); r <= Number(c2[2]); r++) for (let c = ci(c1[1]); c <= ci(c2[1]); c++) { const k = `${c},${r}`; if (cells.has(k)) overlap = true; cells.add(k); }
+    }
+    ok(!overlap, `${label} ${p}: merged ranges do not overlap`);
+  }
+  return parts;
+}
+{
+  rowNo = 300;
+  const b2b = [
+    R({ gstin: GS1, invoiceNo: "A-1", taxable: 100000, itc: "Yes" }),
+    R({ gstin: GS1, invoiceNo: "A-3", taxable: 300000 }),
+    R({ gstin: GS1, invoiceNo: "45", taxable: 400000, date: "2025-05-10" }),
+    R({ gstin: GS3, invoiceNo: "ONLY2B & <Co>", taxable: 800000, itc: "No" }),
+  ];
+  const books = [
+    R({ gstin: GS1, invoiceNo: "A-1", taxable: 100000 }),
+    R({ gstin: GS1, invoiceNo: "A-3", taxable: 290000 }),
+    R({ gstin: GS1, invoiceNo: "INV-45", taxable: 400000, date: "2025-06-02" }),
+    R({ gstin: GS1, invoiceNo: "BOOKSONLY", taxable: 900000 }),
+  ];
+  const rec = reconcile(buildDocs(b2b, "gstr2b"), buildDocs(books, "books"), 100);
+  const pairId = rec.proposals[0].id;
+  const dummyPrep = (kind: "gstr2b" | "purchase", rows: CleanRow[]) => {
+    const wb = readXlsx(buildXlsx([{ name: "S", rows: [["Date", "Invoice", "GSTIN", "Taxable", "IGST"], [D(2025, 4, 1), "X", GS1, 100, 18]] }]), "x.xlsx");
+    return prep(wb, kind, 2025).prepared;
+  };
+  for (const [label, dec] of [["pending", {}], ["decided", { [pairId]: { choice: "same", remark: "old series & <new>" } }]] as const) {
+    const fin = finalize(rec, dec as Record<string, Decision>, { name: "Test <Staff> & Co", on: "2026-01-05" });
+    const bytes = buildReconReport({
+      firmName: "WAFI & CO.", preparedBy: "Test <Staff> & Co", generatedAt: new Date("2026-01-05T10:00:00Z"), final: fin,
+      file2b: { name: "GSTR2B & <x>.xlsx", sheetName: "B2B", prepared: dummyPrep("gstr2b", []), columnsUsed: ["Taxable ← D"] },
+      fileBooks: { name: "Purchase.xlsx", sheetName: "Reg", prepared: dummyPrep("purchase", []), columnsUsed: ["Taxable ← D"] },
+      reviewFinished: fin.pending.length === 0,
+    });
+    const parts = validateXlsx(bytes, `recon report (${label})`);
+    const back = readXlsx(bytes, "r.xlsx");
+    eq(back.sheets.map((s) => s.name), ["Summary", "Month-wise", "Matched", "Matched with differences", "Manually confirmed", "Only in GSTR-2B", "Only in books", "Pending review", "Data checks"], `${label}: sheet names and order`);
+    const flat = (n: string) => back.sheets.find((s) => s.name === n)!.rows;
+    const sum = flat("Summary");
+    eq(sum.find((r) => r[0] === "ITC per GSTR-2B")![1], 16.2 * 100 * 0 + (fin.totals.tax2b / 100), `${label}: ITC per GSTR-2B figure`);
+    eq(sum.find((r) => r[0] === "Unexplained")![1], 0, `${label}: unexplained is zero`);
+    ok(sum.some((r) => typeof r[0] === "string" && r[0].startsWith("Review status")) && sum.some((r) => typeof r[1] === "string" && (r[1] as string).startsWith(label === "pending" ? "NOT FINISHED" : "Review finished")), `${label}: review status line`);
+    eq(flat("Manually confirmed").filter((r) => r[0] === GS1).length, label === "decided" ? 1 : 0, `${label}: confirmed pair is on its sheet`);
+    if (label === "decided") ok(flat("Manually confirmed").some((r) => r.includes("Test <Staff> & Co") && r.includes("old series & <new>")), "name, date and remark are in the confirmed row, special characters intact");
+    eq(flat("Only in GSTR-2B").filter((r) => typeof r[2] === "string" && (r[2] as string).startsWith("ONLY2B")).length, 1, `${label}: only-in-2B row with special characters`);
+    const mt = flat("Month-wise").find((r) => r[0] === "Total")!;
+    eq(mt[2], fin.totals.tax2b / 100, `${label}: month-wise ITC per 2B total`);
+    eq(mt[4], fin.totals.taxBooks / 100, `${label}: month-wise ITC per books total`);
+    const formulas = Object.keys(parts).filter((p) => /worksheets\/sheet\d+\.xml/.test(p)).reduce((n, p) => n + (strFromU8(parts[p]).match(/<f>/g) ?? []).length, 0);
+    ok(formulas > 30, `${label}: totals and checks are live formulas (${formulas})`);
+  }
+  eq(reconReportFileName(finalize(rec, {}, { name: "T", on: "x" })), "Input_Reconciliation_Apr2025-May2025.xlsx", "file name carries the months covered");
+  // An empty result still produces a valid file.
+  const empty = finalize(reconcile([], [], 100), {}, { name: "T", on: "x" });
+  const eb = buildReconReport({ firmName: "F", preparedBy: "T", generatedAt: new Date(), final: empty,
+    file2b: { name: "a.xlsx", sheetName: "S", prepared: dummyPrep("gstr2b", []), columnsUsed: [] }, fileBooks: { name: "b.xlsx", sheetName: "S", prepared: dummyPrep("purchase", []), columnsUsed: [] }, reviewFinished: true });
+  validateXlsx(eb, "empty recon report");
+  eq(reconReportFileName(empty), "Input_Reconciliation.xlsx", "file name with no dates");
+}
+
+console.log("== Difference highlighting and similarity helpers ==");
+{
+  const d = diffChars("INV-45", "INV/45");
+  eq(d.a.map((x) => [x.text, x.changed]), [["INV", false], ["-", true], ["45", false]], "hyphen versus slash is highlighted");
+  eq(d.b.map((x) => [x.text, x.changed]), [["INV", false], ["/", true], ["45", false]], "and on the other side");
+  eq(diffChars("A1", "A1").a.every((x) => !x.changed), true, "identical text has no highlight");
+  eq(levenshtein("kitten", "sitting"), 3, "edit distance");
+  eq(numberCore("2025/26/0007"), "7", "number core strips zeros and series");
+  eq(numberCore("ABC"), "", "no digits, no core");
 }
 
 // Optional: save the dummy workbooks so they can be opened by hand in the browser tool.

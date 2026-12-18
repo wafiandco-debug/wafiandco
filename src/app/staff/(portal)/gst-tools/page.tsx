@@ -14,8 +14,8 @@ const tools = [
   {
     title: "Input Reconciliation",
     subtitle: "GSTR-2B vs Accounts",
-    body: "Match ITC in GSTR-2B against the purchase register, with a month-wise table.",
-    href: null,
+    body: "Match ITC in GSTR-2B against the purchase register, confirm near-matches, and get a month-wise Excel report.",
+    href: "/staff/gst-tools/input-reconciliation",
   },
   {
     title: "Rate-wise Output Summary",
