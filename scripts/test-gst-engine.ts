@@ -1,0 +1,361 @@
+// Tests for the GST tool engine (src/lib/gst). Builds dummy Excel files with
+// the problems real exports have, then checks the engine copes.
+// Run:  npm run test:gst
+import { strToU8, zipSync } from "fflate";
+import { parseDate } from "../src/lib/gst/dates";
+import { checkGstin, checksumChar, cleanGstin } from "../src/lib/gst/gstin";
+import { invoiceKey } from "../src/lib/gst/invoice";
+import { guessMapping, missingColumns } from "../src/lib/gst/mapping";
+import { parseAmount } from "../src/lib/gst/numbers";
+import { prepareTable } from "../src/lib/gst/prepare";
+import { readWorkbookBytes, readXlsx, UnsupportedFileError } from "../src/lib/gst/readWorkbook";
+import { rankSheets } from "../src/lib/gst/table";
+import type { FileKind, PreparedTable, RawWorkbook } from "../src/lib/gst/types";
+
+let failures = 0;
+let passes = 0;
+function ok(cond: boolean, msg: string) {
+  if (cond) passes++;
+  else {
+    failures++;
+    console.log("FAIL  " + msg);
+  }
+}
+function eq<T>(actual: T, expected: T, msg: string) {
+  ok(JSON.stringify(actual) === JSON.stringify(expected), `${msg}  (got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)})`);
+}
+
+// ---------- a tiny .xlsx writer, only for these tests ----------
+type Cell = string | number | Date | null | { rich: string } | { inline: string };
+interface SheetSpec {
+  name: string;
+  rows: Cell[][];
+  merges?: string[];
+  hidden?: boolean;
+}
+const colName = (i: number) => {
+  let s = "";
+  for (let n = i + 1; n > 0; n = Math.floor((n - 1) / 26)) s = String.fromCharCode(65 + ((n - 1) % 26)) + s;
+  return s;
+};
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const serial = (d: Date) => (Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - Date.UTC(1899, 11, 30)) / 86400000;
+
+function buildXlsx(sheets: SheetSpec[]): Uint8Array {
+  const shared: string[] = [];
+  const sstIndex = (s: string) => {
+    const i = shared.indexOf(s);
+    if (i >= 0) return i;
+    shared.push(s);
+    return shared.length - 1;
+  };
+  const sheetXml = sheets.map((sh) => {
+    let rowsXml = "";
+    sh.rows.forEach((row, r) => {
+      let cells = "";
+      row.forEach((v, c) => {
+        if (v === null) return;
+        const ref = colName(c) + (r + 1);
+        if (v instanceof Date) cells += `<c r="${ref}" s="1"><v>${serial(v)}</v></c>`;
+        else if (typeof v === "number") cells += `<c r="${ref}"><v>${v}</v></c>`;
+        else if (typeof v === "string") cells += `<c r="${ref}" t="s"><v>${sstIndex(v)}</v></c>`;
+        else if ("inline" in v) cells += `<c r="${ref}" t="inlineStr"><is><t>${esc(v.inline)}</t></is></c>`;
+        else cells += `<c r="${ref}" t="s"><v>${sstIndex(v.rich)}</v></c>`;
+      });
+      rowsXml += `<row r="${r + 1}">${cells}</row>`;
+    });
+    const merges = sh.merges?.length ? `<mergeCells count="${sh.merges.length}">${sh.merges.map((m) => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : "";
+    return `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${rowsXml}</sheetData>${merges}</worksheet>`;
+  });
+  const sst = `<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${shared
+    .map((s) => (s.startsWith("\u0001") ? `<si><r><t>${esc(s.slice(1, 4))}</t></r><r><t>${esc(s.slice(4))}</t></r></si>` : `<si><t xml:space="preserve">${esc(s)}</t></si>`))
+    .join("")}</sst>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="dd\\-mmm\\-yyyy"/></numFmts><cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="14"/></cellXfs></styleSheet>`;
+  const wb = `<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets
+    .map((s, i) => `<sheet name="${esc(s.name)}" sheetId="${i + 1}"${s.hidden ? ' state="hidden"' : ""} r:id="rId${i + 1}"/>`)
+    .join("")}</sheets></workbook>`;
+  const rels = `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets
+    .map((_, i) => `<Relationship Id="rId${i + 1}" Type="x" Target="worksheets/sheet${i + 1}.xml"/>`)
+    .join("")}</Relationships>`;
+  const files: Record<string, Uint8Array> = {
+    "[Content_Types].xml": strToU8(`<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>`),
+    "xl/workbook.xml": strToU8(wb),
+    "xl/_rels/workbook.xml.rels": strToU8(rels),
+    "xl/styles.xml": strToU8(styles),
+    "xl/sharedStrings.xml": strToU8(sst),
+  };
+  sheetXml.forEach((x, i) => (files[`xl/worksheets/sheet${i + 1}.xml`] = strToU8(x)));
+  return zipSync(files);
+}
+
+function gstin(base14: string): string {
+  return base14 + checksumChar(base14);
+}
+const D = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d));
+const A = gstin("32AABCT1234F1Z"); // Kerala supplier
+const B = gstin("29AAACB5678K1Z"); // Karnataka supplier
+const C = gstin("33AAAFC9999P1Z");
+
+function prep(wb: RawWorkbook, kind: FileKind, fy?: number): { prepared: PreparedTable; mapping: ReturnType<typeof guessMapping>; table: NonNullable<ReturnType<typeof rankSheets>[number]["table"]> } {
+  const ranked = rankSheets(wb, kind);
+  const best = ranked[0];
+  const mapping = guessMapping(best.table.headers);
+  return { prepared: prepareTable(best.sheet, best.table, mapping, { kind, financialYear: fy }), mapping, table: best.table };
+}
+const codes = (p: PreparedTable) => p.issues.map((g) => g.code);
+const rowsOf = (p: PreparedTable, code: string) => p.issues.find((g) => g.code === code)?.rows.map((r) => r.row) ?? [];
+
+// ======================= unit tests =======================
+console.log("== amounts ==");
+eq(parseAmount(1234.5).paise, 123450, "plain number");
+eq(parseAmount("1,23,456.50").paise, 12345650, "Indian grouping text");
+eq(parseAmount("(2,500.00)").paise, -250000, "brackets mean negative");
+eq(parseAmount("₹ 1,000").paise, 100000, "rupee sign");
+eq(parseAmount("1,000.00 Dr").drCr, "Dr", "Dr marker noticed");
+eq(parseAmount("-").paise, 0, "dash is zero");
+eq(parseAmount("").status, "blank", "empty is blank");
+eq(parseAmount("abc").status, "text", "words are not numbers");
+eq(parseAmount("0.005").paise, 1, "rounds half up without float error");
+eq(parseAmount(1.005).paise, 101, "1.005 rounds to 1.01");
+eq(parseAmount("12.345").paise, 1235, "three decimals round up");
+
+console.log("== dates ==");
+eq(parseDate("15-04-2025").iso, "2025-04-15", "dd-mm-yyyy");
+eq(parseDate("5/4/25").iso, "2025-04-05", "d/m/yy read as day first");
+eq(parseDate("1-Apr-2025").iso, "2025-04-01", "d-Mon-yyyy");
+eq(parseDate("2025-04-15").iso, "2025-04-15", "ISO");
+eq(parseDate("15-04-2025 10:30").iso, "2025-04-15", "time of day dropped");
+eq(parseDate("31-04-2025").status, "bad", "31 April is not a date");
+eq(parseDate("30-02-2025").status, "bad", "30 February is not a date");
+eq(parseDate(45758).iso, "2025-04-11", "Excel serial");
+eq(parseDate("hello").status, "bad", "text is not a date");
+eq(parseDate(D(2025, 4, 15)).iso, "2025-04-15", "date object");
+
+console.log("== GSTIN and invoice numbers ==");
+eq(checkGstin("27AAPFU0939F1ZV"), "valid", "published sample GSTIN passes the checksum");
+eq(checkGstin("27AAPFU0939F1ZX"), "bad-checksum", "one wrong character fails");
+eq(checkGstin(A), "valid", "generated test GSTIN valid");
+eq(checkGstin("27AAPFU0939F1Z"), "bad-format", "14 characters is wrong");
+eq(checkGstin(gstin("50AAPFU0939F1Z")), "bad-state", "state code 50 is not valid");
+eq(cleanGstin(" 32aabct 1234-f1zx "), "32AABCT1234F1ZX", "case, spaces and dashes removed");
+eq(invoiceKey("INV-0045"), "INV45", "dash and leading zero");
+eq(invoiceKey("inv/45"), "INV45", "slash and case");
+eq(invoiceKey("2025/26/0007"), "2025267", "each number part loses its padding");
+eq(invoiceKey("A001"), "A1", "padding inside the number");
+eq(invoiceKey("100"), "100", "trailing zeros kept");
+
+// ======================= GSTR-2B shaped file =======================
+console.log("== GSTR-2B shaped file (two-level merged header, text amounts, mixed dates) ==");
+const hdr1: Cell[] = ["GSTIN of supplier", "Trade/Legal name", "Invoice details", null, null, null, "Place of supply", "Supply Attract Reverse Charge", "Goods and Services Tax Rate(%)", "Taxable Value (₹)", "Tax Amount", null, null, null, "GSTR-1/1A/IFF/GSTR-5 Period", "GSTR-1/1A/IFF/GSTR-5 Filing Date", "ITC Availability", "Reason", "Applicable % of Tax Rate", "Source", "IRN", "IRN Date"];
+const hdr2: Cell[] = [null, null, "Invoice number", "Invoice type", "Invoice Date", "Invoice Value(₹)", null, null, null, null, "Integrated Tax(₹)", "Central Tax(₹)", "State/UT Tax(₹)", "Cess(₹)"];
+const inv = (g: string, name: string, no: Cell, date: Cell, val: Cell, rate: Cell, tx: Cell, igst: Cell, cg: Cell, sg: Cell): Cell[] =>
+  [g, name, no, "Regular", date, val, "32-Kerala", "No", rate, tx, igst, cg, sg, 0, "042025", D(2025, 5, 11), "Yes"];
+const b2b: Cell[][] = [
+  ["Goods and Services Tax - GSTR-2B"],
+  ["Financial Year", "2025-26"],
+  [],
+  [],
+  hdr1,
+  hdr2,
+  inv(A, "Alpha Traders", "INV-001", D(2025, 4, 5), 11800, 18, 10000, 0, 900, 900), //  7
+  inv(A, "Alpha Traders", "INV-002", "15-04-2025", 118000, 18, "1,00,000.00", 18000, 0, 0), //  8
+  inv(B.toLowerCase().replace(/(.{4})/, "$1 "), "Beta Supplies", " 5588 ", serial(D(2025, 4, 10)), 1180, 18, 1000, 180, 0, 0), //  9  (spaced/lower-case GSTIN, serial date)
+  inv(B.slice(0, 14) + "X", "Beta Supplies", "B-77", D(2025, 4, 12), 590, 18, 500, 0, 45, 45), // 10 bad checksum
+  inv(A, "Alpha Traders", "INV-001", D(2025, 4, 5), 11800, 18, 10000, 0, 900, 900), // 11 duplicate of 7
+  inv(C, "Gamma Co", "G-1", D(2025, 4, 20), 1150, 15, 1000, 150, 0, 0), // 12 odd rate
+  inv(C, "Gamma Co", "G-2", D(2025, 4, 21), 12000, 18, 10000, 0, 900, 900), // 13 invoice value off
+  inv(C, "Gamma Co", "G-3", D(2024, 12, 1), 1180, 18, 1000, 0, 90, 90), // 14 outside FY
+  inv(C, "Gamma Co", "G-4", D(2025, 4, 22), "n/a?", 18, "abc", 0, 90, 90), // 15 text in amount
+  inv(C, "Gamma Co", null, D(2025, 4, 23), 1180, 18, 1000, 0, 90, 90), // 16 no invoice number
+  inv(C, "Gamma Co", "G-6", "31-04-2025", 1180, 18, 1000, 0, 90, 90), // 17 impossible date
+  inv(C, "Gamma Co", "G-7", D(2025, 4, 24), 1090, 18, 1000, 0, 90, 0), // 18 cgst != sgst
+];
+const wb2b = readXlsx(buildXlsx([
+  { name: "Read me", rows: [["Instructions"], ["This sheet explains the file"]] },
+  { name: "B2B", rows: b2b, merges: ["C5:F5", "K5:N5", "A5:A6", "B5:B6", "G5:G6", "H5:H6", "I5:I6", "J5:J6", "O5:O6", "P5:P6", "Q5:Q6"] },
+]), "GSTR2B_042025.xlsx");
+{
+  const ranked = rankSheets(wb2b, "gstr2b");
+  eq(ranked[0]?.sheet.name, "B2B", "picks the B2B sheet, not the instructions sheet");
+  const { prepared, mapping, table } = prep(wb2b, "gstr2b", 2025);
+  eq(table.headerRows, [5, 6], "two header rows found below the title block");
+  eq(table.firstDataRow, 7, "data starts after the header");
+  eq(mapping.gstin, [0], "GSTIN column");
+  eq(mapping.invoiceNo, [2], "invoice number column (under the 'Invoice details' group)");
+  eq(mapping.invoiceDate, [4], "invoice date column");
+  eq(mapping.invoiceValue, [5], "invoice value column");
+  eq(mapping.taxable, [9], "taxable value column");
+  eq(mapping.igst, [10], "IGST under 'Tax Amount'");
+  eq(mapping.cgst, [11], "CGST (Central Tax)");
+  eq(mapping.sgst, [12], "SGST (State/UT Tax)");
+  eq(mapping.rate, [8], "rate column, not the 'Applicable % of Tax Rate' one");
+  eq(mapping.docType, [3], "invoice type");
+  eq(mapping.itc, [16], "ITC availability");
+  eq(mapping.period, [14], "return period, not the filing date");
+  ok(!(mapping.invoiceDate ?? []).includes(15) && !(mapping.invoiceDate ?? []).includes(21), "filing date and IRN date are not the invoice date");
+  eq(missingColumns(mapping, "gstr2b"), [], "nothing required is missing");
+  eq(prepared.rows.length, 12, "all 12 invoice rows are read");
+  eq(prepared.controls.rowsRead, 12, "rows read");
+  ok(!prepared.ready, "file with blocking problems is not ready");
+  eq(rowsOf(prepared, "INVOICE_NO_MISSING"), [16], "missing invoice number found");
+  eq(rowsOf(prepared, "DATE_UNREADABLE"), [17], "impossible date found");
+  eq(rowsOf(prepared, "AMOUNT_NOT_NUMBER").sort(), [15, 15].sort(), "text in an amount column found (invoice value and taxable)");
+  eq(rowsOf(prepared, "GSTIN_INVALID"), [10], "bad GSTIN checksum found");
+  eq(rowsOf(prepared, "DUPLICATE_INVOICE"), [11], "duplicate invoice found");
+  eq(rowsOf(prepared, "ODD_TAX_RATE"), [12], "non-standard rate found");
+  eq(rowsOf(prepared, "TOTAL_MISMATCH"), [13], "invoice value off by more than a rupee found");
+  eq(rowsOf(prepared, "DATE_OUTSIDE_FY"), [14], "date outside FY 2025-26 found");
+  eq(rowsOf(prepared, "TAX_SPLIT"), [18], "CGST not equal to SGST found");
+  ok(!codes(prepared).includes("GSTIN_MISSING"), "spaced lower-case GSTIN was repaired, not reported missing");
+  const r9 = prepared.rows.find((r) => r.srcRow === 9)!;
+  eq(r9.gstin, B, "GSTIN upper-cased and spaces removed");
+  eq(r9.invoiceNo, "5588", "invoice number trimmed");
+  eq(r9.date, "2025-04-10", "Excel serial date converted");
+  const r8 = prepared.rows.find((r) => r.srcRow === 8)!;
+  eq(r8.taxable, 10000000, "text amount 1,00,000.00 became 1,00,000 rupees in paise");
+  eq(r8.date, "2025-04-15", "text date converted");
+  ok(prepared.changeCounts["gstin-cleaned"] >= 1 && prepared.changeCounts["amount-converted"] >= 1 && prepared.changeCounts["date-converted"] >= 2, "changes are counted and logged");
+  ok(prepared.rows.every((r, i, a) => i === 0 || (a[i - 1].date ?? "9") <= (r.date ?? "9")), "rows are sorted by date");
+  const sum = prepared.rows.reduce((s, r) => s + r.taxable, 0);
+  eq(prepared.controls.used.taxable, sum, "control total equals the sum of the rows used");
+}
+
+// ======================= Tally purchase register (messy) =======================
+console.log("== Tally purchase register shaped file (title block, month rows, repeated header, grand total) ==");
+const tHeader: Cell[] = ["Date", "Particulars", "Voucher Type", "Voucher No.", "GSTIN/UIN", "Gross Total", "Purchase @18%", "Input CGST @9%", "Input SGST @9%"];
+const tally: Cell[][] = [
+  ["WAFI Test Client Pvt Ltd"],
+  ["Purchase Register"],
+  ["1-Apr-2025 to 30-Apr-2025"],
+  [],
+  tHeader,
+  ["April 2025"],
+  ["1-Apr-2025", "Alpha Traders", "Purchase", "A/0001", A, 11800, 10000, 900, 900],
+  ["3-Apr-2025", "Total Solutions Pvt Ltd", "Purchase", "TS-9", B, "5,900.00", "5,000.00", "450.00", "450.00"],
+  ["7-Apr-2025", "Gamma Co", "Purchase", "G/10", C, "(2,360.00)", "(2,000.00)", "(180.00)", "(180.00)"],
+  [],
+  tHeader,
+  ["9-Apr-2025", "Alpha Traders", "Purchase", "A/0002", A, "1,180.00 Dr", 1000, 90, 90],
+  ["Grand Total", null, null, null, null, 11800 + 5900 - 2360 + 1180, 10000 + 5000 - 2000 + 1000, 900 + 450 - 180 + 90, 900 + 450 - 180 + 90],
+];
+const wbTally = readXlsx(buildXlsx([{ name: "Purchase Register", rows: tally }]), "Purchase_Register.xlsx");
+{
+  const { prepared, mapping, table } = prep(wbTally, "purchase", 2025);
+  eq(table.headerRows, [5], "header found under the company/title rows");
+  eq(mapping.taxable, [6], "Tally ledger column 'Purchase @18%' is read as the taxable value");
+  eq(mapping.invoiceNo, [3], "Voucher No. is the invoice number");
+  eq(mapping.partyName, [1], "Particulars is the party name");
+  eq(mapping.docType, [2], "Voucher Type is the document type");
+  eq(mapping.invoiceValue, [5], "Gross Total is the invoice value");
+  eq(prepared.rows.length, 4, "four vouchers kept");
+  eq(prepared.controls.excluded.total, 1, "Grand Total row set aside");
+  eq(prepared.controls.excluded["repeated-header"], 1, "repeated header set aside");
+  eq(prepared.controls.excluded.note, 1, "month heading set aside");
+  eq(prepared.controls.totalsAgree, true, "file's own grand total agrees with the rows");
+  ok(prepared.rows.some((r) => r.partyName === "Total Solutions Pvt Ltd"), "a party named 'Total ...' is not mistaken for a total row");
+  eq(prepared.rows.find((r) => r.invoiceNo === "G/10")?.taxable, -200000, "bracketed amount is negative");
+  ok(codes(prepared).includes("NEGATIVE_AMOUNT"), "negative row noticed");
+  ok(codes(prepared).includes("DR_CR_SUFFIX"), "Dr marker noticed, sign untouched");
+  eq(prepared.counts.must, 0, "no blocking problems");
+  ok(prepared.ready, "register is ready");
+  eq(prepared.rows.find((r) => r.invoiceNo === "A/0001")?.invoiceKey, "A1", "invoice key strips padding");
+}
+{
+  // The same file, but the grand total is wrong by ₹500.
+  const bad = tally.map((r) => r.slice());
+  bad[12][6] = 13500;
+  const { prepared } = prep(readXlsx(buildXlsx([{ name: "PR", rows: bad }]), "x.xlsx"), "purchase");
+  eq(prepared.controls.totalsAgree, false, "a wrong grand total in the file is caught");
+  ok(codes(prepared).includes("SOURCE_TOTAL_MISMATCH"), "and reported");
+}
+
+// ======================= sales register with unregistered customers =======================
+console.log("== Sales register with unregistered customers ==");
+const sales: Cell[][] = [
+  ["Date", "Particulars", "Voucher No.", "GSTIN/UIN", "Value", "Output CGST", "Output SGST", "Output IGST"],
+  [D(2025, 4, 2), "Retail customer", "S-1", null, 1000, 90, 90, 0],
+  [D(2025, 4, 3), "Walk-in", "S-2", "URP", 2000, 180, 180, 0],
+  [D(2025, 4, 4), "Delta Ltd", "S-3", A, 5000, 0, 0, 900],
+];
+{
+  const { prepared, mapping } = prep(readXlsx(buildXlsx([{ name: "Sales", rows: sales }]), "s.xlsx"), "sales");
+  eq(mapping.taxable, [4], "'Value' column alone is the taxable value");
+  eq(rowsOf(prepared, "GSTIN_MISSING_OK"), [2, 3], "unregistered customers are information, not a problem");
+  ok(!codes(prepared).includes("GSTIN_MISSING"), "not reported as a missing-GSTIN problem for sales");
+  ok(prepared.ready, "sales register is ready");
+  eq(prepared.rows.length, 3, "three sales kept");
+}
+
+// ======================= GSTR-1 rate-wise rows =======================
+console.log("== GSTR-1 b2b sheet (one row per rate) ==");
+const g1: Cell[][] = [
+  ["GSTIN/UIN of Recipient", "Receiver Name", "Invoice Number", "Invoice date", "Invoice Value", "Place Of Supply", "Reverse Charge", "Applicable % of Tax Rate", "Invoice Type", "E-Commerce GSTIN", "Rate", "Taxable Value", "Cess Amount"],
+  [A, "Alpha", "S-1", D(2025, 4, 2), 1180 + 560, "32-Kerala", "N", null, "Regular B2B", null, 18, 1000, 0],
+  [A, "Alpha", "S-1", D(2025, 4, 2), 1180 + 560, "32-Kerala", "N", null, "Regular B2B", null, 12, 500, 0],
+];
+{
+  const { prepared, mapping } = prep(readXlsx(buildXlsx([{ name: "b2b", rows: g1 }]), "g.xlsx"), "gstr1");
+  eq(mapping.gstin, [0], "recipient GSTIN, not the e-commerce GSTIN");
+  eq(mapping.rate, [10], "rate column, not 'Applicable % of Tax Rate'");
+  eq(missingColumns(mapping, "gstr1"), [], "GSTR-1 needs no tax amount columns when a rate is present");
+  ok(!codes(prepared).includes("DUPLICATE_INVOICE"), "same invoice on two rates is not a duplicate");
+  ok(!codes(prepared).includes("TOTAL_MISMATCH"), "invoice value is not compared with a single rate row");
+  eq(prepared.rows.length, 2, "both rate rows kept");
+}
+
+// ======================= other shapes and edge cases =======================
+console.log("== Edge cases ==");
+{
+  // inline strings, rich text, XML entities, hidden sheets
+  const wb = readXlsx(buildXlsx([
+    { name: "Hidden", hidden: true, rows: [["x"]] },
+    { name: "Sheet & <1>", rows: [[{ inline: "Smith & Sons <Pvt>" }, "\u0001ABCdef"]] },
+  ]), "e.xlsx");
+  eq(wb.sheets[0].hidden, true, "hidden sheet flagged");
+  eq(wb.sheets[1].name, "Sheet & <1>", "sheet name entities decoded");
+  eq(wb.sheets[1].rows[0][0], "Smith & Sons <Pvt>", "inline string with entities");
+  eq(wb.sheets[1].rows[0][1], "ABCdef", "rich-text runs joined");
+}
+{
+  // CSV, with quotes and a comma inside a name
+  const csv = 'Date,Party,Invoice No,GSTIN,Taxable Value,CGST,SGST\r\n05-04-2025,"Smith, Jones & Co",INV-9,' + A + ",1000,90,90\r\n";
+  const wb = readWorkbookBytes(strToU8(csv), "p.csv");
+  const { prepared } = prep(wb, "purchase");
+  eq(prepared.rows.length, 1, "CSV row read");
+  eq(prepared.rows[0]?.partyName, "Smith, Jones & Co", "quoted comma kept in the name");
+  eq(prepared.rows[0]?.taxable, 100000, "CSV amount");
+}
+{
+  const err = (bytes: Uint8Array, name: string) => {
+    try {
+      readWorkbookBytes(bytes, name);
+      return "no error";
+    } catch (e) {
+      return e instanceof UnsupportedFileError ? "friendly" : "other";
+    }
+  };
+  eq(err(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0, 0]), "old.xls"), "friendly", "old .xls explained");
+  eq(err(strToU8("<html><table><tr><td>1</td></tr></table></html>"), "tally.xls"), "friendly", "web-page style .xls explained");
+  eq(err(strToU8("just some words"), "note.xlsx"), "friendly", "non-Excel file explained");
+  eq(err(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]), "broken.xlsx"), "friendly", "damaged .xlsx explained");
+}
+{
+  const noHeader = readXlsx(buildXlsx([{ name: "Notes", rows: [["some"], ["notes"]] }]), "n.xlsx");
+  eq(rankSheets(noHeader, "purchase").length, 0, "a sheet with no table is not offered");
+  const wb = readXlsx(buildXlsx([{ name: "T", rows: [["Date", "Invoice No", "Taxable Value"], [D(2025, 4, 1), "1", 100]] }]), "m.xlsx");
+  const best = rankSheets(wb, "purchase")[0];
+  const m = guessMapping(best.table.headers);
+  const p = prepareTable(best.sheet, best.table, m, { kind: "purchase" });
+  ok(p.missingColumns.length > 0 && !p.ready && p.rows.length === 0, "missing columns stop the check and are named: " + p.missingColumns.join(", "));
+}
+
+// Optional: save the dummy workbooks so they can be opened by hand in the browser tool.
+if (process.env.GST_TEST_OUT) {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fsw = require("node:fs") as typeof import("node:fs");
+  fsw.writeFileSync(process.env.GST_TEST_OUT + "/GSTR2B_dummy.xlsx", buildXlsx([{ name: "Read me", rows: [["Instructions"]] }, { name: "B2B", rows: b2b, merges: ["C5:F5", "K5:N5", "A5:A6", "B5:B6", "G5:G6", "H5:H6", "I5:I6", "J5:J6", "O5:O6", "P5:P6", "Q5:Q6"] }]));
+  fsw.writeFileSync(process.env.GST_TEST_OUT + "/Tally_purchase_dummy.xlsx", buildXlsx([{ name: "Purchase Register", rows: tally }]));
+}
+
+console.log(`\n${passes} checks passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);

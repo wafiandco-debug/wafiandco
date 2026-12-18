@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { CARD } from "@/components/staff/ui";
 
 export const metadata: Metadata = { title: "GST Tools" };
@@ -28,7 +29,18 @@ export default function GstToolsPage() {
       <p className="mt-2 max-w-2xl text-sm text-navy/70">
         Your files are read and processed on this computer. They are not uploaded to the website.
       </p>
-      <div className="mt-6 grid gap-5 md:grid-cols-3">
+      <Link
+        href="/staff/gst-tools/data-check"
+        className={`${CARD} mt-6 block transition-colors hover:border-saffron`}
+      >
+        <p className="text-xs font-semibold uppercase tracking-wider text-saffron">Before you reconcile</p>
+        <h2 className="mt-1 font-serif text-lg text-navy">Data check</h2>
+        <p className="mt-2 text-sm text-navy/70">
+          Load a GSTR-1, GSTR-2B or accounts register. The tool tidies it, sets aside totals and notes, and lists
+          anything that needs fixing before you reconcile.
+        </p>
+      </Link>
+      <div className="mt-5 grid gap-5 md:grid-cols-3">
         {tools.map((t) => (
           <div key={t.title} className={CARD}>
             <p className="text-xs font-semibold uppercase tracking-wider text-saffron">
