@@ -1,5 +1,4 @@
 import type { Metadata, Viewport } from "next";
-import Script from "next/script";
 import {
   Inter,
   Lora,
@@ -11,11 +10,9 @@ import {
   Montserrat,
   Roboto_Mono,
 } from "next/font/google";
-import Header from "@/components/Header";
 import Footer from "@/components/Footer";
-import ScrollToTop from "@/components/ScrollToTop";
-import WhatsAppButton from "@/components/WhatsAppButton";
-import ImageProtection from "@/components/ImageProtection";
+import SiteShell from "@/components/SiteShell";
+import Analytics from "@/components/Analytics";
 import { siteConfig, navLinks, services } from "@/lib/site";
 import "./globals.css";
 
@@ -225,24 +222,8 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(siteNavigationJsonLd) }}
         />
-        <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${siteConfig.googleAnalyticsId}`}
-          strategy="lazyOnload"
-        />
-        <Script id="google-analytics" strategy="lazyOnload">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${siteConfig.googleAnalyticsId}');
-          `}
-        </Script>
-        <Header />
-        <main className="flex-1">{children}</main>
-        <Footer />
-        <ScrollToTop />
-        <WhatsAppButton />
-        <ImageProtection />
+        <Analytics />
+        <SiteShell footer={<Footer />}>{children}</SiteShell>
       </body>
     </html>
   );
