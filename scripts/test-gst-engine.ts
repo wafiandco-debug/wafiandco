@@ -1,7 +1,7 @@
 // Tests for the GST tool engine (src/lib/gst). Builds dummy Excel files with
 // the problems real exports have, then checks the engine copes.
 // Run:  npm run test:gst
-import { strToU8, zipSync } from "fflate";
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { parseDate } from "../src/lib/gst/dates";
 import { checkGstin, checksumChar, cleanGstin } from "../src/lib/gst/gstin";
 import { invoiceKey } from "../src/lib/gst/invoice";
@@ -10,6 +10,10 @@ import { parseAmount } from "../src/lib/gst/numbers";
 import { prepareTable } from "../src/lib/gst/prepare";
 import { readWorkbookBytes, readXlsx, UnsupportedFileError } from "../src/lib/gst/readWorkbook";
 import { rankSheets } from "../src/lib/gst/table";
+import { buildRateSummary, snapRate } from "../src/lib/gst/rateSummary";
+import { buildRateSummaryReport } from "../src/lib/gst/rateSummaryReport";
+import { stateCodeFromText } from "../src/lib/gst/states";
+import { isoToSerial, writeXlsx } from "../src/lib/gst/writeXlsx";
 import type { FileKind, PreparedTable, RawWorkbook } from "../src/lib/gst/types";
 
 let failures = 0;
@@ -347,6 +351,158 @@ console.log("== Edge cases ==");
   const m = guessMapping(best.table.headers);
   const p = prepareTable(best.sheet, best.table, m, { kind: "purchase" });
   ok(p.missingColumns.length > 0 && !p.ready && p.rows.length === 0, "missing columns stop the check and are named: " + p.missingColumns.join(", "));
+}
+
+// ======================= Tool 3: rate-wise summary =======================
+console.log("== Rate-wise and month-wise summary ==");
+const salesRows: Cell[][] = [
+  ["Date", "Particulars", "Voucher No.", "GSTIN/UIN", "Value", "Output CGST", "Output SGST", "Output IGST"],
+  [D(2025, 4, 5), "Customer A", "S-1", A, 10000, 900, 900, 0],
+  [D(2025, 4, 20), "Customer B", "S-2", B, 5000, 125, 125, 0],
+  [D(2025, 5, 2), "Customer C", "S-3", C, 20000, 0, 0, 3600],
+  [D(2025, 5, 15), "Customer A", "S-4", A, 1000, 60, 60, 0],
+  [D(2025, 6, 1), "Customer B", "S-5", B, 8000, 720, 720, 0],
+  [D(2025, 6, 10), "Customer B", "CN-1", B, -2000, -180, -180, 0],
+  [D(2026, 3, 31), "Customer D", "S-6", null, 4000, 0, 0, 0],
+  [D(2024, 12, 1), "Customer E", "S-0", A, 1000, 90, 90, 0],
+];
+{
+  const { prepared } = prep(readXlsx(buildXlsx([{ name: "Sales", rows: salesRows }]), "sales.xlsx"), "sales", 2025);
+  const s = buildRateSummary(prepared.rows, { financialYear: 2025 });
+  eq(s.rates.map((r) => r.label), ["0%", "5%", "12%", "18%"], "rate slabs found, lowest first");
+  eq(s.total.taxable, 4700000, "total taxable value is ₹47,000");
+  eq(s.total.tax, 703000, "total tax is ₹7,030");
+  eq(s.rates.find((r) => r.rate === 18)?.taxable, 3700000, "18% taxable (10,000 + 20,000 + 8,000 - 2,000 + 1,000)");
+  eq(s.rates.find((r) => r.rate === 18)?.igst, 360000, "18% IGST");
+  eq(s.months.length, 13, "12 months plus 'outside the year'");
+  eq(s.months[0].label, "Apr 2025", "year starts in April");
+  eq(s.months[11].label, "Mar 2026", "year ends in March");
+  eq(s.months[0].taxable, 1500000, "April taxable value");
+  eq(s.months[2].taxable, 600000, "June taxable value is net of the credit note");
+  eq(s.months[11].taxable, 400000, "March taxable value");
+  eq(s.months[12].taxable, 100000, "December 2024 sits in 'outside the year'");
+  eq(s.negative, { rows: 1, taxable: -200000 }, "credit note counted");
+  eq(s.matrix["18"]["2025-06"].taxable, 600000, "rate-by-month cell");
+  ok(s.tieOut.ok, "rate-wise, month-wise and rate-by-month all add to the same total");
+  eq(s.rates.find((r) => r.rate === 18)?.invoices, 5, "invoices counted once each (credit note is its own document)");
+  eq(s.lines.length, prepared.rows.length, "every cleaned row is in the summary");
+  const auto = buildRateSummary(prepared.rows);
+  eq(auto.financialYear, 2025, "year worked out from the dates");
+  ok(auto.yearFromData, "and marked as worked out");
+}
+eq(snapRate(17.99), 18, "17.99% snaps to 18%");
+eq(snapRate(18), 18, "18% stays");
+eq(snapRate(15.2), 15.2, "a non-standard rate is kept");
+eq(snapRate(4.9), 5, "4.9% snaps to 5%");
+
+console.log("== GSTR-1 tax worked out from rate ==");
+{
+  const mk = (pos: string, taxable: number, rate: number, gst: string | null) => ({
+    srcRow: 0, gstin: gst ?? "", partyName: "", invoiceNo: "X", invoiceKey: "X" + Math.random(), date: "2025-07-01",
+    taxable, igst: 0, cgst: 0, sgst: 0, cess: 0, invoiceValue: null, rate, pos, reverseCharge: null, docType: "", itc: "", period: "",
+  });
+  const rows = [mk("32-Kerala", 100000, 18, A), mk("29-Karnataka", 100000, 18, B), mk("", 100000, 18, null), mk("32", 100100, 5, A)];
+  rows.forEach((r, i) => (r.srcRow = i + 1));
+  const s = buildRateSummary(rows, { financialYear: 2025, deriveTax: { ownStateCode: "32" } });
+  const a = s.lines[0], b = s.lines[1], odd = s.lines[3];
+  eq([a.cgst, a.sgst, a.igst], [9000, 9000, 0], "same state: half CGST, half SGST");
+  eq([b.cgst, b.sgst, b.igst], [0, 0, 18000], "other state: IGST");
+  eq(s.unsplitRows, [3], "no place of supply and no GSTIN: tax left out and reported");
+  eq(odd.cgst + odd.sgst, 5005, "odd paise: CGST and SGST add up to the tax exactly");
+  eq(s.derivedTaxRows, 3, "three rows had tax worked out");
+  ok(s.tieOut.ok, "still ties out");
+  eq(stateCodeFromText("32-Kerala"), "32", "state code from '32-Kerala'");
+  eq(stateCodeFromText("Tamil Nadu"), "33", "state code from a name");
+  eq(stateCodeFromText("99"), "99", "centre jurisdiction code");
+  eq(stateCodeFromText("nonsense"), null, "unknown text gives no state");
+}
+
+console.log("== Excel report file ==");
+function assertWellFormed(xml: string, name: string) {
+  const stack: string[] = [];
+  const body = xml.replace(/<\?[\s\S]*?\?>/g, "");
+  let last = 0;
+  const bad = (m: string) => ok(false, `${name}: ${m}`);
+  for (const m of body.matchAll(/<[^>]*>/g)) {
+    const text = body.slice(last, m.index);
+    if (/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(text) || text.includes("<")) bad("bad text between tags: " + text.slice(0, 40));
+    last = m.index! + m[0].length;
+    const tag = m[0];
+    const mm = tag.match(/^<(\/?)([A-Za-z_][\w:.-]*)((?:\s+[\w:.-]+="[^"<]*")*)\s*(\/?)>$/);
+    if (!mm) { bad("malformed tag " + tag.slice(0, 60)); continue; }
+    const attrs = mm[3];
+    if (/&(?!(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/.test(attrs)) bad("bad entity in attribute " + attrs.slice(0, 50));
+    if (mm[1]) {
+      if (stack.pop() !== mm[2]) bad("unbalanced </" + mm[2] + ">");
+    } else if (!mm[4]) stack.push(mm[2]);
+  }
+  if (stack.length) bad("unclosed " + stack.join(","));
+  passes++;
+}
+{
+  const { prepared, table } = prep(readXlsx(buildXlsx([{ name: "Sales", rows: salesRows }]), "sales.xlsx"), "sales", 2025);
+  const summary = buildRateSummary(prepared.rows, { financialYear: 2025 });
+  const bytes = buildRateSummaryReport({
+    firmName: "WAFI & CO.", preparedBy: "Test <Staff> & Co", generatedAt: new Date("2026-01-05T10:00:00Z"),
+    sourceFileName: "Sales & Returns <Apr>.xlsx", sheetName: "Sales", summary, prepared,
+    columnsUsed: ["Taxable value  ←  E: Value"],
+  });
+  const parts = unzipSync(bytes);
+  for (const [path, data] of Object.entries(parts)) if (path.endsWith(".xml") || path.endsWith(".rels")) assertWellFormed(strFromU8(data), path);
+  ok(!!parts["[Content_Types].xml"] && !!parts["xl/styles.xml"] && !!parts["xl/sharedStrings.xml"], "all required package parts are present");
+  const styles = strFromU8(parts["xl/styles.xml"]);
+  const xfCount = Number(styles.match(/<cellXfs count="(\d+)"/)![1]);
+  eq((styles.match(/<xf /g) ?? []).length - 1, xfCount + 0 - 0 === xfCount ? xfCount : -1, "cellXfs count matches (plus the one cellStyleXfs entry)");
+  const sstCount = Number(strFromU8(parts["xl/sharedStrings.xml"]).match(/uniqueCount="(\d+)"/)![1]);
+  for (let i = 1; i <= 6; i++) {
+    const x = strFromU8(parts[`xl/worksheets/sheet${i}.xml`]);
+    let prevRow = 0;
+    for (const rm of x.matchAll(/<row r="(\d+)"[^>]*>([\s\S]*?)<\/row>/g)) {
+      const rn = Number(rm[1]);
+      if (rn <= prevRow) ok(false, `sheet${i}: rows not ascending at ${rn}`);
+      prevRow = rn;
+      let prevCol = -1;
+      for (const cm of rm[2].matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(\/?)>/g)) {
+        const col = cm[1].split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+        if (col <= prevCol) ok(false, `sheet${i}: cells out of order in row ${rn}`);
+        if (Number(cm[2]) !== rn) ok(false, `sheet${i}: cell ${cm[1]}${cm[2]} sits in row ${rn}`);
+        prevCol = col;
+        const s = cm[3].match(/ s="(\d+)"/);
+        if (s && Number(s[1]) >= xfCount) ok(false, `sheet${i}: style ${s[1]} does not exist`);
+      }
+      for (const sm of rm[2].matchAll(/t="s"><v>(\d+)<\/v>/g)) if (Number(sm[1]) >= sstCount) ok(false, `sheet${i}: string ${sm[1]} does not exist`);
+    }
+    const merges = [...x.matchAll(/<mergeCell ref="([A-Z]+\d+):([A-Z]+\d+)"/g)].map((m) => m[0]);
+    eq(new Set(merges).size, merges.length, `sheet${i}: no merge listed twice`);
+  }
+  // Read it back with our own reader and check the figures.
+  const back = readXlsx(bytes, "report.xlsx");
+  eq(back.sheets.map((s) => s.name), ["Summary", "Rate-wise", "Month-wise", "Rate by month", "Cleaned data", "Data checks"], "sheet names and order");
+  const flat = (n: string) => back.sheets.find((s) => s.name === n)!.rows;
+  const rateTotal = flat("Rate-wise").find((r) => r[0] === "Total")!;
+  eq(rateTotal[3], 47000, "Rate-wise total taxable value");
+  eq(rateTotal[8], 7030, "Rate-wise total tax");
+  const monthTotal = flat("Month-wise").find((r) => r[0] === "Total")!;
+  eq(monthTotal[3], 47000, "Month-wise total taxable value");
+  const sumRow = flat("Summary").find((r) => r[0] === "Taxable value")!;
+  eq(sumRow[1], 47000, "Summary key figure");
+  ok(flat("Summary").some((r) => r[1] === "OK"), "Summary shows the tie-out checks");
+  ok(flat("Summary").some((r) => r[1] === "Test <Staff> & Co"), "special characters survive in text");
+  const cleaned = flat("Cleaned data");
+  eq(cleaned.filter((r) => typeof r[0] === "number").length, prepared.rows.length, "every row is in Cleaned data");
+  ok(cleaned.some((r) => r[1] instanceof Date), "dates are real dates, so they can be filtered and sorted");
+  const formulas = [1, 2, 3, 4, 5, 6].reduce((n, i) => n + (strFromU8(parts[`xl/worksheets/sheet${i}.xml`]).match(/<f>/g) ?? []).length, 0);
+  ok(formulas > 40, `totals are live formulas (${formulas} found)`);
+  void table;
+}
+{
+  // Writer edge cases
+  const bytes = writeXlsx([{ name: "A/B:C*?[x]", rows: [[{ v: "bad\u0001char & <tag>", s: "text" }, { v: NaN }, { v: 1.5, f: "A1+1" }]] }, { name: "A/B:C*?[x]", rows: [[1]] }]);
+  const wb = readXlsx(bytes, "w.xlsx");
+  ok(wb.sheets[0].name.length > 0 && !/[/:*?[\]]/.test(wb.sheets[0].name), "illegal characters removed from sheet names");
+  ok(wb.sheets[0].name !== wb.sheets[1].name, "duplicate sheet names made unique");
+  eq(wb.sheets[0].rows[0][0], "badchar & <tag>", "control characters dropped, symbols kept");
+  eq(isoToSerial("2025-04-15"), 45762, "date to Excel serial");
 }
 
 // Optional: save the dummy workbooks so they can be opened by hand in the browser tool.
