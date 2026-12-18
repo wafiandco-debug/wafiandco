@@ -34,9 +34,9 @@ export const founder = {
 
 export const navLinks = [
   { label: "Home", href: "/" },
-  { label: "Startups", href: "/startup-mentoring" },
   { label: "About", href: "/about" },
   { label: "Services", href: "/services" },
+  { label: "Startups", href: "/startup-mentoring" },
   { label: "Insights", href: "/insights" },
   { label: "Career", href: "/career" },
 ];

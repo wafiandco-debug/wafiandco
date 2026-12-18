@@ -13,7 +13,7 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-50 bg-white/95 backdrop-blur border-b border-navy/10">
       <div className="h-[3px] bg-gradient-brand" />
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3 sm:py-2">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-12 px-6 py-3 sm:py-2">
         <Link href="/" className="flex items-center transition-transform duration-300 hover:scale-[1.03]" onClick={() => setOpen(false)}>
           <Image
             src="/wafi-logo.png"
@@ -25,7 +25,7 @@ export default function Header() {
           />
         </Link>
 
-        <nav className="hidden lg:flex items-center gap-6 whitespace-nowrap xl:gap-8">
+        <nav className="hidden items-center gap-6 whitespace-nowrap xl:flex">
           {navLinks.map((link) => {
             const active =
               link.href === "/"
@@ -48,7 +48,7 @@ export default function Header() {
               </Link>
             );
           })}
-          <div className="flex items-center gap-2 xl:gap-3">
+          <div className="flex items-center gap-2">
             <Link
               href="/contact"
               className="rounded-full bg-gradient-navy bg-[length:150%_150%] bg-left px-5 py-2 text-sm font-medium text-white shadow-sm transition-[background-position,box-shadow] duration-300 hover:bg-right hover:shadow-md"
@@ -59,20 +59,19 @@ export default function Header() {
               href="/staff/login"
               aria-label="Staff login"
               title="Staff login"
-              className="inline-flex items-center gap-1.5 rounded-full border border-navy/20 p-2.5 text-sm font-medium text-navy transition-colors duration-300 hover:border-saffron hover:text-saffron xl:px-4 xl:py-2"
+              className="inline-flex items-center gap-1.5 rounded-full border border-navy/20 p-2.5 text-sm font-medium text-navy transition-colors duration-300 hover:border-saffron hover:text-saffron"
             >
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
                 <rect x="5" y="11" width="14" height="9" rx="2" />
                 <path d="M8 11V8a4 4 0 0 1 8 0v3" />
               </svg>
-              <span className="hidden xl:inline">Staff login</span>
             </Link>
           </div>
         </nav>
 
         <button
           type="button"
-          className="relative h-6 w-6 shrink-0 text-navy lg:hidden"
+          className="relative h-6 w-6 shrink-0 text-navy xl:hidden"
           aria-label="Toggle menu"
           onClick={() => setOpen((v) => !v)}
         >
@@ -95,7 +94,7 @@ export default function Header() {
       </div>
 
       <div
-        className={`lg:hidden overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out ${
+        className={`xl:hidden overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out ${
           open ? "max-h-[560px] border-t" : "max-h-0 border-t-0"
         }`}
       >
