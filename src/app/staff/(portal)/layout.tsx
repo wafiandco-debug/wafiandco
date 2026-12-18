@@ -13,27 +13,25 @@ export default async function StaffPortalLayout({ children }: { children: ReactN
   return (
     <div className="min-h-screen">
       <header className="border-b border-navy/10 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-2 px-6 py-4">
-          <div className="flex items-center gap-8">
-            <Link href="/staff" className="font-serif text-lg text-navy">
-              WAFI & CO. Staff
-            </Link>
-            <nav className="flex items-center gap-5 text-sm font-medium text-navy/70">
-              <Link href="/staff" className="transition-colors hover:text-saffron">
-                Dashboard
-              </Link>
-              <Link href="/staff/gst-tools" className="transition-colors hover:text-saffron">
-                GST Tools
-              </Link>
-              <Link href="/staff/profile" className="transition-colors hover:text-saffron">
-                Profile
-              </Link>
-            </nav>
-          </div>
-          <div className="flex items-center gap-4">
-            <span className="text-sm text-navy/60">{ctx.profile.full_name}</span>
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-6 py-4">
+          <Link href="/staff" className="whitespace-nowrap font-serif text-lg text-navy">
+            WAFI &amp; CO. Staff
+          </Link>
+          <div className="order-2 flex items-center gap-4 md:order-3">
+            <span className="hidden text-sm text-navy/60 sm:inline">{ctx.profile.full_name}</span>
             <StaffLogoutButton />
           </div>
+          <nav className="order-3 flex w-full items-center gap-5 whitespace-nowrap text-sm font-medium text-navy/70 md:order-2 md:w-auto md:flex-1">
+            <Link href="/staff" className="transition-colors hover:text-saffron">
+              Dashboard
+            </Link>
+            <Link href="/staff/gst-tools" className="transition-colors hover:text-saffron">
+              GST Tools
+            </Link>
+            <Link href="/staff/profile" className="transition-colors hover:text-saffron">
+              Profile
+            </Link>
+          </nav>
         </div>
       </header>
       <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>

@@ -1,6 +1,7 @@
 "use client";
 
 import Script from "next/script";
+import { preconnect } from "react-dom";
 import { usePathname } from "next/navigation";
 import { siteConfig } from "@/lib/site";
 
@@ -9,6 +10,10 @@ import { siteConfig } from "@/lib/site";
 export default function Analytics() {
   const pathname = usePathname();
   if (pathname.startsWith("/staff")) return null;
+
+  // Warms up the connection to Google's servers. Done here, not in the page head,
+  // so the private staff area never contacts them.
+  preconnect("https://www.googletagmanager.com");
 
   return (
     <>

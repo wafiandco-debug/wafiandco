@@ -9,7 +9,7 @@ export default async function StaffDashboardPage() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
-      <section className={`${CARD} lg:col-span-1`}>
+      <section className={`${CARD} min-w-0 lg:col-span-1`}>
         <div className="flex items-center gap-4">
           <div
             aria-hidden="true"
@@ -24,8 +24,8 @@ export default async function StaffDashboardPage() {
         </div>
         <dl className="mt-5 space-y-2 text-sm">
           <div className="flex justify-between gap-4">
-            <dt className="text-navy/50">Email</dt>
-            <dd className="truncate text-navy">{ctx.email}</dd>
+            <dt className="shrink-0 text-navy/50">Email</dt>
+            <dd className="min-w-0 truncate text-navy">{ctx.email}</dd>
           </div>
           <div className="flex justify-between gap-4">
             <dt className="text-navy/50">Phone</dt>
@@ -52,7 +52,7 @@ export default async function StaffDashboardPage() {
         </Link>
       </section>
 
-      <section className="lg:col-span-2">
+      <section className="min-w-0 lg:col-span-2">
         <h2 className="font-serif text-xl text-navy">Your tools</h2>
         <Link
           href="/staff/gst-tools"

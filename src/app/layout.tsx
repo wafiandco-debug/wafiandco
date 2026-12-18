@@ -209,7 +209,6 @@ export default function RootLayout({
         {/* Warms up the connection to third-party origins the browser won't
             otherwise discover until it parses far enough to hit the
             script/image tag that actually requests them. */}
-        <link rel="preconnect" href="https://www.googletagmanager.com" />
         {supabaseOrigin && <link rel="preconnect" href={supabaseOrigin} />}
       </head>
       <body className="min-h-full flex flex-col">

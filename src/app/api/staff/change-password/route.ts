@@ -45,5 +45,15 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Could not update the password. Try again." }, { status: 500 });
   }
 
+  // Changing the password ends the old session, so sign in again with the new
+  // one. The staff member lands on the dashboard without having to log in twice.
+  const { error: reloginError } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: newPassword,
+  });
+  if (reloginError) {
+    return NextResponse.json({ ok: true, signInAgain: true });
+  }
+
   return NextResponse.json({ ok: true });
 }

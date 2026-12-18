@@ -26,7 +26,7 @@ export default function ChangePasswordPage() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || "Could not change the password.");
-      window.location.href = "/staff";
+      window.location.href = data.signInAgain ? "/staff/login" : "/staff";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not change the password.");
       setSubmitting(false);
