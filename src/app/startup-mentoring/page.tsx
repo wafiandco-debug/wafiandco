@@ -119,7 +119,7 @@ export default function StartupMentoringPage() {
           <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
             Startup Mentoring Services
           </p>
-          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-3xl font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
+          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-3xl font-serif text-4xl leading-tight sm:text-5xl">
             Mentoring and advisory for startup founders in{" "}
             <span className="text-gradient-brand">Kerala.</span>
           </h1>

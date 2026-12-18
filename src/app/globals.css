@@ -358,18 +358,14 @@ img {
 .article-content h2 {
   margin-top: 2rem;
   text-align: left;
-  font-family: var(--font-heading), sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--font-heading), serif;
   font-size: 1.5rem;
   color: var(--color-navy);
 }
 .article-content h3 {
   margin-top: 1.5rem;
   text-align: left;
-  font-family: var(--font-heading), sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--font-heading), serif;
   font-size: 1.125rem;
   color: var(--color-navy);
 }
@@ -445,17 +441,13 @@ img {
 /* Admin rich-text editor content area — reuses the same block styling. */
 .prose-editor h2 {
   margin-top: 1.5rem;
-  font-family: var(--font-heading), sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--font-heading), serif;
   font-size: 1.5rem;
   color: var(--color-navy);
 }
 .prose-editor h3 {
   margin-top: 1.25rem;
-  font-family: var(--font-heading), sans-serif;
-  font-weight: 700;
-  letter-spacing: -0.015em;
+  font-family: var(--font-heading), serif;
   font-size: 1.125rem;
   color: var(--color-navy);
 }
@@ -493,11 +485,7 @@ img {
   h2,
   h3,
   h4 {
-    letter-spacing: -0.025em;
     text-wrap: balance;
-  }
-  .font-serif {
-    font-weight: 700;
   }
 }
 

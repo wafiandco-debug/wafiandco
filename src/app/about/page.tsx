@@ -86,7 +86,7 @@ export default function AboutPage() {
           <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
             About Us
           </p>
-          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
+          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
             A Chartered Accountancy firm in{" "}
             <span className="text-gradient-brand">Kozhikode (Calicut), Kerala.</span>
           </h1>

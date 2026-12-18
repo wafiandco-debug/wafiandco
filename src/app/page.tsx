@@ -68,7 +68,7 @@ export default function Home() {
             <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
               Chartered Accountants · Calicut
             </p>
-            <h1 className="animate-in animate-in-delay-1 mt-5 max-w-2xl font-serif text-4xl font-extrabold leading-[1.08] sm:text-6xl">
+            <h1 className="animate-in animate-in-delay-1 mt-5 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
               Startup mentoring and advisory in{" "}
               <span className="text-gradient-brand">Kerala.</span>
             </h1>
@@ -158,7 +158,7 @@ export default function Home() {
                     >
                       <ServiceIcon slug={item.icon} className="h-6 w-6" />
                     </div>
-                    <h3 className="mt-5 font-serif text-xl font-bold sm:text-2xl">{item.title}</h3>
+                    <h3 className="mt-5 font-serif text-xl sm:text-2xl">{item.title}</h3>
                     {/* Left-aligned (no text-body): justified text leaves uneven gaps in narrow cards. */}
                     <p className={`mt-3 text-sm leading-relaxed sm:text-base ${dark ? "text-white/80" : "text-navy/80"}`}>
                       {item.body}
@@ -201,7 +201,7 @@ export default function Home() {
                   >
                     <ServiceIcon slug={service.slug} className="h-6 w-6" />
                   </div>
-                  <h3 className="mt-5 font-serif text-xl font-bold">{service.title}</h3>
+                  <h3 className="mt-5 font-serif text-xl">{service.title}</h3>
                   <p className="text-body mt-2 text-sm text-navy/80">
                     {service.summary}
                   </p>
@@ -279,7 +279,7 @@ export default function Home() {
                       {whyIcons[i]}
                     </svg>
                   </div>
-                  <h3 className="mt-5 font-serif text-xl font-bold">{item.title}</h3>
+                  <h3 className="mt-5 font-serif text-xl">{item.title}</h3>
                   <p className="text-body mt-2 text-sm text-white/75">
                     {item.body}
                   </p>

@@ -97,7 +97,7 @@ export default async function InsightsPage({
           <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
             Insights
           </p>
-          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
+          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
             Notes on tax, compliance, and{" "}
             <span className="text-gradient-brand">running a healthier business.</span>
           </h1>

@@ -24,7 +24,7 @@ export default function NotFound() {
         <p className="eyebrow !text-saffron-light before:!bg-saffron-light">
           404
         </p>
-        <h1 className="mt-4 font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
+        <h1 className="mt-4 font-serif text-4xl leading-tight sm:text-5xl">
           We couldn&apos;t find{" "}
           <span className="text-gradient-brand">that page.</span>
         </h1>
