@@ -1,0 +1,86 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState } from "react";
+import StaffLogoutButton from "@/components/staff/StaffLogoutButton";
+
+const links = [
+  { label: "Dashboard", href: "/staff" },
+  { label: "GST Tools", href: "/staff/gst-tools" },
+  { label: "Profile", href: "/staff/profile" },
+];
+
+// Same look as the public site's header: brand bar, logo, underlined links.
+export default function StaffHeader({ name }: { name: string }) {
+  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-navy/10 bg-white/95 backdrop-blur">
+      <div className="h-[3px] bg-gradient-brand" />
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-3 sm:py-2">
+        <Link href="/staff" className="flex shrink-0 items-center transition-transform duration-300 hover:scale-[1.03]" onClick={() => setOpen(false)}>
+          <Image
+            src="/wafi-logo.png"
+            alt="WAFI & CO. Chartered Accountants"
+            width={532}
+            height={130}
+            priority
+            className="h-[60px] w-auto sm:h-[80px]"
+          />
+        </Link>
+
+        <nav className="hidden items-center gap-6 whitespace-nowrap md:flex lg:gap-8">
+          {links.map((link) => {
+            const active = link.href === "/staff" ? pathname === "/staff" : pathname.startsWith(link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`group relative py-1 text-sm font-medium tracking-wide transition-colors hover:text-saffron ${active ? "text-saffron" : "text-navy"}`}
+              >
+                {link.label}
+                <span
+                  className={`absolute -bottom-0.5 left-0 h-0.5 w-full origin-left bg-gradient-brand transition-transform duration-300 ${
+                    active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
+                  }`}
+                />
+              </Link>
+            );
+          })}
+          <span className="h-5 w-px bg-navy/15" aria-hidden="true" />
+          <span className="hidden max-w-[12rem] truncate text-sm text-navy/60 lg:inline">{name}</span>
+          <StaffLogoutButton />
+        </nav>
+
+        <button
+          type="button"
+          className="relative h-6 w-6 shrink-0 text-navy md:hidden"
+          aria-label="Toggle menu"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <span className={`absolute left-0 h-0.5 w-6 rounded-full bg-current transition-all duration-300 ${open ? "top-1/2 -translate-y-1/2 rotate-45" : "top-1"}`} />
+          <span className={`absolute left-0 top-1/2 h-0.5 w-6 -translate-y-1/2 rounded-full bg-current transition-opacity duration-200 ${open ? "opacity-0" : "opacity-100"}`} />
+          <span className={`absolute left-0 h-0.5 w-6 rounded-full bg-current transition-all duration-300 ${open ? "top-1/2 -translate-y-1/2 -rotate-45" : "bottom-1"}`} />
+        </button>
+      </div>
+
+      <div className={`overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out md:hidden ${open ? "max-h-[360px] border-t" : "max-h-0 border-t-0"}`}>
+        <nav className="flex flex-col gap-4 px-6 py-4" aria-hidden={!open}>
+          {links.map((link) => (
+            <Link key={link.href} href={link.href} tabIndex={open ? 0 : -1} className="text-base font-medium text-navy transition-colors hover:text-saffron" onClick={() => setOpen(false)}>
+              {link.label}
+            </Link>
+          ))}
+          <div className="flex items-center justify-between border-t border-navy/10 pt-4">
+            <span className="min-w-0 truncate text-sm text-navy/60">{name}</span>
+            <StaffLogoutButton />
+          </div>
+        </nav>
+      </div>
+    </header>
+  );
+}

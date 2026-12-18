@@ -26,7 +26,7 @@
   --color-gold-light: var(--color-gold-light);
   --color-mist: var(--color-mist);
   --font-sans: var(--font-inter);
-  --font-serif: var(--font-playfair);
+  --font-serif: var(--font-heading);
   --font-garet: var(--font-quicksand);
 }
 
@@ -41,21 +41,8 @@ html {
 
 body {
   background-color: var(--background);
-  background-image:
-    radial-gradient(ellipse 900px 650px at 12% 8%, color-mix(in srgb, var(--color-navy) 8%, transparent), transparent 70%),
-    radial-gradient(ellipse 800px 600px at 88% 28%, color-mix(in srgb, var(--color-navy) 6%, transparent), transparent 70%),
-    radial-gradient(ellipse 700px 750px at 20% 75%, color-mix(in srgb, var(--color-navy) 7%, transparent), transparent 70%),
-    radial-gradient(ellipse 850px 650px at 85% 92%, color-mix(in srgb, var(--color-navy) 6%, transparent), transparent 70%);
-  background-attachment: fixed;
   color: var(--foreground);
   font-family: var(--font-sans), Arial, Helvetica, sans-serif;
-}
-
-@media (max-width: 768px) {
-  /* iOS Safari does not support fixed background-attachment reliably; falls back to normal scroll */
-  body {
-    background-attachment: scroll;
-  }
 }
 
 /* Single site-wide photo layer, fixed behind everything, that the page
@@ -148,11 +135,11 @@ main > article::before {
    layer showing through from behind, instead of a flat color or their own
    copy of the image. */
 .bg-section-saffron {
-  background-color: color-mix(in srgb, #fdf0e2 88%, transparent);
+  background-color: #f6f5f1;
 }
 
 .bg-section-mixed {
-  background-color: color-mix(in srgb, #fbf1ea 88%, transparent);
+  background-color: #f6f5f1;
 }
 
 /* Gradients — black theme with saffron/gold accents (no green, no blue) */
@@ -248,26 +235,18 @@ main > article::before {
 
 /* Elegant glass card treatment */
 .card-glass {
-  background: color-mix(in srgb, white 70%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: #ffffff;
   border: 1px solid color-mix(in srgb, var(--color-navy) 8%, transparent);
+  border-radius: 1.5rem;
+  box-shadow: 0 1px 2px rgb(16 18 24 / 0.04), 0 8px 24px -12px rgb(16 18 24 / 0.10);
 }
 
-/* Justified body copy with clean wrapping. Justify is skipped on narrow
-   screens, where it stretches short lines into ugly gaps — left-aligned
-   reads better there. Desktop/tablet keep the justified look unchanged. */
+/* Body copy on the marketing pages: left-aligned, comfortable line length and height. */
 .text-body {
   text-align: left;
   hyphens: none;
-  line-height: 1.8;
-}
-
-@media (min-width: 640px) {
-  .text-body {
-    text-align: justify;
-    hyphens: auto;
-  }
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 
 /* Always-justified variant for Insights article content — unlike the rest
@@ -379,14 +358,18 @@ img {
 .article-content h2 {
   margin-top: 2rem;
   text-align: left;
-  font-family: var(--font-playfair), serif;
+  font-family: var(--font-heading), sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   font-size: 1.5rem;
   color: var(--color-navy);
 }
 .article-content h3 {
   margin-top: 1.5rem;
   text-align: left;
-  font-family: var(--font-playfair), serif;
+  font-family: var(--font-heading), sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   font-size: 1.125rem;
   color: var(--color-navy);
 }
@@ -462,13 +445,17 @@ img {
 /* Admin rich-text editor content area — reuses the same block styling. */
 .prose-editor h2 {
   margin-top: 1.5rem;
-  font-family: var(--font-playfair), serif;
+  font-family: var(--font-heading), sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   font-size: 1.5rem;
   color: var(--color-navy);
 }
 .prose-editor h3 {
   margin-top: 1.25rem;
-  font-family: var(--font-playfair), serif;
+  font-family: var(--font-heading), sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   font-size: 1.125rem;
   color: var(--color-navy);
 }
@@ -498,4 +485,118 @@ img {
 }
 .prose-editor a {
   color: var(--color-saffron);
+}
+
+/* ---------- Modern type and components ---------- */
+@layer base {
+  h1,
+  h2,
+  h3,
+  h4 {
+    letter-spacing: -0.025em;
+    text-wrap: balance;
+  }
+  .font-serif {
+    font-weight: 700;
+  }
+}
+
+/* Small label above a section heading. */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--color-saffron);
+}
+.eyebrow::before {
+  content: "";
+  width: 1.75rem;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--color-saffron);
+}
+
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  background: linear-gradient(135deg, var(--color-saffron) 0%, var(--color-saffron-light) 100%);
+  padding: 0.85rem 1.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: var(--color-navy);
+  box-shadow: 0 10px 24px -10px color-mix(in srgb, var(--color-saffron) 70%, transparent);
+  transition: transform 0.3s, box-shadow 0.3s, filter 0.3s;
+}
+.btn-primary:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.05);
+  box-shadow: 0 14px 28px -10px color-mix(in srgb, var(--color-saffron) 80%, transparent);
+}
+
+.btn-outline-light {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 9999px;
+  border: 1px solid rgb(255 255 255 / 0.3);
+  background: rgb(255 255 255 / 0.06);
+  padding: 0.85rem 1.75rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: #fff;
+  backdrop-filter: blur(6px);
+  transition: transform 0.3s, background-color 0.3s;
+}
+.btn-outline-light:hover {
+  transform: translateY(-2px);
+  background: rgb(255 255 255 / 0.14);
+}
+
+/* Glass panel on dark photo backgrounds. */
+.panel-dark {
+  background: rgb(255 255 255 / 0.08);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 1.5rem;
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 24px 48px -24px rgb(0 0 0 / 0.5);
+}
+
+/* Cards on light sections: lift on hover (never on photographs). */
+.card-lift {
+  transition: transform 0.3s, box-shadow 0.3s, border-color 0.3s;
+}
+.card-lift:hover {
+  transform: translateY(-4px);
+  border-color: color-mix(in srgb, var(--color-saffron) 45%, transparent);
+  box-shadow: 0 2px 4px rgb(16 18 24 / 0.04), 0 22px 40px -18px rgb(16 18 24 / 0.22);
+}
+
+/* Large step numbers. */
+.step-number {
+  font-family: var(--font-heading), sans-serif;
+  font-weight: 800;
+  font-size: 3.5rem;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  background: linear-gradient(135deg, var(--color-saffron), var(--color-saffron-light));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary:hover,
+  .btn-outline-light:hover,
+  .card-lift:hover {
+    transform: none;
+  }
 }

@@ -9,7 +9,7 @@ export default function StaffLogoutButton() {
     <button
       type="button"
       onClick={logout}
-      className="text-sm font-medium text-navy/60 transition-colors hover:text-saffron"
+      className="whitespace-nowrap text-sm font-medium text-navy/60 transition-colors hover:text-saffron"
     >
       Sign out
     </button>

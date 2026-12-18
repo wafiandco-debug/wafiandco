@@ -31,10 +31,10 @@ export default function ContactPage() {
         <div className="gradient-blob absolute -top-20 -right-16 h-72 w-72 rounded-full bg-saffron/20" />
         <div className="gradient-blob absolute -bottom-24 -left-10 h-72 w-72 rounded-full bg-gold/15" />
         <div className="relative mx-auto max-w-6xl px-6 py-20">
-          <p className="animate-in text-sm font-semibold uppercase tracking-[0.2em] text-saffron-light">
+          <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
             Contact
           </p>
-          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl leading-tight sm:text-5xl">
+          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-2xl font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
             Let&apos;s talk about{" "}
             <span className="text-gradient-brand">your business.</span>
           </h1>

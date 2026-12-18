@@ -182,6 +182,10 @@ export default function Footer() {
 
       <div className="relative border-t border-white/10 px-6 py-5 text-center text-xs text-mist/80">
         © {new Date().getFullYear()} {siteConfig.fullName}. All rights reserved.
+        <span className="mx-2 text-white/30" aria-hidden="true">·</span>
+        <Link href="/staff/login" className="transition-colors hover:text-saffron-light">
+          Staff login
+        </Link>
       </div>
     </footer>
   );

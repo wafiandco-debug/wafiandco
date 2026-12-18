@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import {
   Inter,
-  Lora,
+  Plus_Jakarta_Sans,
   Quicksand,
   Roboto,
   Open_Sans,
@@ -21,9 +21,10 @@ const inter = Inter({
   subsets: ["latin"],
 });
 
-const lora = Lora({
-  variable: "--font-playfair",
+const heading = Plus_Jakarta_Sans({
+  variable: "--font-heading",
   subsets: ["latin"],
+  weight: ["500", "600", "700", "800"],
 });
 
 const quicksand = Quicksand({
@@ -203,7 +204,7 @@ export default function RootLayout({
     <html
       lang="en"
       data-scroll-behavior="smooth"
-      className={`${inter.variable} ${lora.variable} ${quicksand.variable} ${roboto.variable} ${openSans.variable} ${merriweather.variable} ${playfairDisplay.variable} ${montserrat.variable} ${robotoMono.variable} h-full antialiased`}
+      className={`${inter.variable} ${heading.variable} ${quicksand.variable} ${roboto.variable} ${openSans.variable} ${merriweather.variable} ${playfairDisplay.variable} ${montserrat.variable} ${robotoMono.variable} h-full antialiased`}
     >
       <head>
         {/* Warms up the connection to third-party origins the browser won't

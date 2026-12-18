@@ -116,10 +116,10 @@ export default function StartupMentoringPage() {
         <div className="gradient-blob absolute -top-20 -right-20 h-72 w-72 rounded-full bg-saffron/20" />
         <div className="gradient-blob absolute -bottom-24 left-10 h-72 w-72 rounded-full bg-gold/15" />
         <div className="relative mx-auto max-w-6xl px-6 py-20 sm:py-24">
-          <p className="animate-in text-sm font-semibold uppercase tracking-[0.2em] text-saffron-light">
+          <p className="animate-in eyebrow !text-saffron-light before:!bg-saffron-light">
             Startup Mentoring Services
           </p>
-          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-3xl font-serif text-4xl leading-tight sm:text-5xl">
+          <h1 className="animate-in animate-in-delay-1 mt-4 max-w-3xl font-serif text-4xl font-extrabold leading-[1.1] sm:text-6xl">
             Mentoring and advisory for startup founders in{" "}
             <span className="text-gradient-brand">Kerala.</span>
           </h1>
@@ -132,13 +132,13 @@ export default function StartupMentoringPage() {
           <div className="animate-in animate-in-delay-3 mt-10 flex flex-wrap gap-4">
             <Link
               href="/contact"
-              className="rounded-full bg-gradient-brand bg-[length:200%_200%] bg-left px-7 py-3 text-sm font-semibold text-navy shadow-md transition-[background-position,transform] duration-300 hover:bg-right hover:-translate-y-0.5"
+              className="btn-primary"
             >
               Talk to us
             </Link>
             <Link
               href="/insights"
-              className="rounded-full border border-white/30 px-7 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-white/10 hover:-translate-y-0.5"
+              className="btn-outline-light"
             >
               Read the Insights →
             </Link>
@@ -199,7 +199,7 @@ export default function StartupMentoringPage() {
       </section>
 
       <section className="mx-auto max-w-6xl px-6 pb-20">
-        <div className="relative overflow-hidden rounded-3xl bg-banner px-8 py-14 text-center text-white sm:px-16">
+        <div className="relative overflow-hidden rounded-[2rem] bg-banner px-8 py-16 text-center text-white sm:px-16">
           <div className="absolute inset-0 bg-gradient-to-b from-black/80 via-black/70 to-black/85" />
           <div className="gradient-blob absolute -top-16 left-1/3 h-56 w-56 rounded-full bg-saffron/30" />
           <h2 className="relative font-serif text-3xl">Discuss your startup</h2>
@@ -209,7 +209,7 @@ export default function StartupMentoringPage() {
           </p>
           <Link
             href="/contact"
-            className="relative mt-8 inline-block rounded-full bg-gradient-brand bg-[length:200%_200%] bg-left px-8 py-3 text-sm font-semibold text-navy shadow-md transition-[background-position,transform] duration-300 hover:bg-right hover:-translate-y-0.5"
+            className="btn-primary relative mt-8"
           >
             Get in touch
           </Link>

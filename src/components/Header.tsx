@@ -25,7 +25,7 @@ export default function Header() {
           />
         </Link>
 
-        <nav className="hidden lg:flex items-center gap-8">
+        <nav className="hidden lg:flex items-center gap-6 whitespace-nowrap xl:gap-8">
           {navLinks.map((link) => {
             const active =
               link.href === "/"
@@ -48,12 +48,26 @@ export default function Header() {
               </Link>
             );
           })}
-          <Link
-            href="/contact"
-            className="rounded-full bg-gradient-navy bg-[length:150%_150%] bg-left px-5 py-2 text-sm font-medium text-white shadow-sm transition-[background-position,box-shadow] duration-300 hover:bg-right hover:shadow-md"
-          >
-            Get in touch
-          </Link>
+          <div className="flex items-center gap-2 xl:gap-3">
+            <Link
+              href="/staff/login"
+              aria-label="Staff login"
+              title="Staff login"
+              className="inline-flex items-center gap-1.5 rounded-full border border-navy/20 p-2.5 text-sm font-medium text-navy transition-colors duration-300 hover:border-saffron hover:text-saffron xl:px-4 xl:py-2"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4" aria-hidden="true">
+                <rect x="5" y="11" width="14" height="9" rx="2" />
+                <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+              </svg>
+              <span className="hidden xl:inline">Staff login</span>
+            </Link>
+            <Link
+              href="/contact"
+              className="rounded-full bg-gradient-navy bg-[length:150%_150%] bg-left px-5 py-2 text-sm font-medium text-white shadow-sm transition-[background-position,box-shadow] duration-300 hover:bg-right hover:shadow-md"
+            >
+              Get in touch
+            </Link>
+          </div>
         </nav>
 
         <button
@@ -82,7 +96,7 @@ export default function Header() {
 
       <div
         className={`lg:hidden overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out ${
-          open ? "max-h-[480px] border-t" : "max-h-0 border-t-0"
+          open ? "max-h-[560px] border-t" : "max-h-0 border-t-0"
         }`}
       >
         <nav className="flex flex-col gap-4 px-6 py-4">
@@ -105,6 +119,13 @@ export default function Header() {
             onClick={() => setOpen(false)}
           >
             Get in touch
+          </Link>
+          <Link
+            href="/staff/login"
+            className="rounded-full border border-navy/20 px-5 py-2 text-center text-sm font-medium text-navy transition-colors duration-300 hover:border-saffron hover:text-saffron"
+            onClick={() => setOpen(false)}
+          >
+            Staff login
           </Link>
         </nav>
       </div>
