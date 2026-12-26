@@ -16,6 +16,8 @@ import { stateCodeFromText } from "../src/lib/gst/states";
 import { buildReconReport, reconReportFileName } from "../src/lib/gst/reconcileReport";
 import { buildDocs, diffChars, finalize, levenshtein, numberCore, reconcile, type Decision } from "../src/lib/gst/reconcile";
 import { isoToSerial, writeXlsx } from "../src/lib/gst/writeXlsx";
+import { buildBookRows, buildReturnRows, finalizeOutput, guessReturnMonth, prepareGstr1Sheet, readGstr1Sheets, reconcileOutput, type Gstr1Part, type ReturnRow } from "../src/lib/gst/outputRecon";
+import { buildOutputReport, outputReportFileName } from "../src/lib/gst/outputReconReport";
 import type { CleanRow, FileKind, PreparedTable, RawWorkbook } from "../src/lib/gst/types";
 
 let failures = 0;
@@ -750,6 +752,203 @@ console.log("== Difference highlighting and similarity helpers ==");
   eq(levenshtein("kitten", "sitting"), 3, "edit distance");
   eq(numberCore("2025/26/0007"), "7", "number core strips zeros and series");
   eq(numberCore("ABC"), "", "no digits, no core");
+}
+
+// ======================= Tool 1: output reconciliation =======================
+console.log("== Output reconciliation: GSTR-1 vs sales register ==");
+{
+  const head = (cols: string[]): Cell[][] => [
+    ["Summary"],
+    ["No. of Recipients", "No. of Invoices", "Total Invoice Value", "Total Taxable Value", "Total Cess"],
+    [3, 9, 0, 0, 0],
+    cols,
+  ];
+  const INV = ["GSTIN/UIN of Recipient", "Receiver Name", "Invoice Number", "Invoice date", "Invoice Value", "Place Of Supply", "Reverse Charge", "Applicable % of Tax Rate", "Invoice Type", "E-Commerce GSTIN", "Rate", "Taxable Value", "Cess Amount"];
+  const inv = (g: string, no: string, day: number, pos: string, rate: number, taxable: number): Cell[] =>
+    [g, "Party", no, D(2025, 4, day), Math.round(taxable * (1 + rate / 100)), pos, "N", null, "Regular B2B", null, rate, taxable, 0];
+  const b2bRows = [
+    ...head(INV),
+    inv(A, "INV-001", 5, "32-Kerala", 18, 10000),
+    inv(B, "INV-002", 8, "29-Karnataka", 18, 20000),
+    inv(A, "INV-003", 10, "32-Kerala", 18, 5000),
+    inv(C, "INV-004", 12, "33-Tamil Nadu", 12, 8000),
+    inv(A, "INV-005", 15, "32-Kerala", 18, 7000),
+    inv(B, "INV-006", 18, "29-Karnataka", 18, 6000),
+    inv(A, "INV-007", 20, "32-Kerala", 18, 1000),
+    inv(A, "INV-007", 20, "32-Kerala", 12, 500),
+    inv(A, "INV-009", 21, "32-Kerala", 18, 3000),
+  ];
+  const cdnr: Cell[][] = [
+    ...head(["GSTIN/UIN of Recipient", "Receiver Name", "Note Number", "Note Date", "Note Type", "Place Of Supply", "Reverse Charge", "Note Supply Type", "Note Value", "Applicable % of Tax Rate", "Rate", "Taxable Value", "Cess Amount"]),
+    [A, "Party", "CN-1", D(2025, 4, 22), "C", "32-Kerala", "N", "Regular B2B", 1180, null, 18, 1000, 0],
+  ];
+  const b2cl: Cell[][] = [
+    ...head(["Invoice Number", "Invoice date", "Invoice Value", "Place Of Supply", "Applicable % of Tax Rate", "Rate", "Taxable Value", "Cess Amount", "E-Commerce GSTIN"]),
+    ["BL-1", D(2025, 4, 25), 177000, "29-Karnataka", null, 18, 150000, 0, null],
+  ];
+  const b2cs: Cell[][] = [
+    ...head(["Type", "Place Of Supply", "Applicable % of Tax Rate", "Rate", "Taxable Value", "Cess Amount", "E-Commerce GSTIN"]),
+    ["OE", "32-Kerala", null, 18, 40000, 0, null],
+    ["OE", "32-Kerala", null, 5, 10000, 0, null],
+  ];
+  const exp: Cell[][] = [
+    ...head(["Export Type", "Invoice Number", "Invoice date", "Invoice Value", "Port Code", "Shipping Bill Number", "Shipping Bill Date", "Rate", "Taxable Value", "Cess Amount"]),
+    ["WOPAY", "EXP-1", D(2025, 4, 27), 50000, "INCOK1", "123", D(2025, 4, 27), 0, 50000, 0],
+  ];
+  const hsn: Cell[][] = [["HSN", "Description", "UQC", "Total Quantity", "Total Value", "Rate", "Taxable Value", "Integrated Tax Amount"], ["9983", "Services", "NOS", 1, 100, 18, 100, 18]];
+  const gstr1Bytes = buildXlsx([
+    { name: "Help Instruction", rows: [["Read me"]] },
+    { name: "b2b,sez,de", rows: b2bRows },
+    { name: "b2ba", rows: head(INV) },
+    { name: "b2cl", rows: b2cl },
+    { name: "b2cs", rows: b2cs },
+    { name: "cdnr", rows: cdnr },
+    { name: "exp", rows: exp },
+    { name: "hsn", rows: hsn },
+  ]);
+
+  const sale = (vtype: string, no: string | null, day: number, g: string, name: string, taxable: number, igst: number, cgst: number, sgst: number): Cell[] =>
+    [D(2025, 4, day), name, vtype, no, g || null, taxable, igst || null, cgst || null, sgst || null, taxable + igst + cgst + sgst];
+  const salesRows: Cell[][] = [
+    ["Dummy Traders"],
+    ["Sales Register  1-Apr-25 to 30-Apr-25"],
+    ["Date", "Particulars", "Vch Type", "Vch No.", "GSTIN/UIN", "Taxable Value", "IGST", "CGST", "SGST", "Gross Total"],
+    sale("Sales", "INV-001", 5, A, "Alpha", 10000, 0, 900, 900),
+    sale("Sales", "INV-002", 8, B, "Beta", 20000, 3600, 0, 0),
+    sale("Sales", "INV-003", 10, A, "Alpha", 5500, 0, 495, 495),
+    sale("Sales", "S-004", 12, C, "Gamma", 8000, 960, 0, 0),
+    sale("Sales", "INV-006", 18, B, "Beta", 6000, 0, 540, 540),
+    sale("Sales", "INV-007", 20, A, "Alpha", 1500, 0, 120, 120),
+    sale("Sales", "INV-009", 21, "", "Alpha", 3000, 0, 270, 270),
+    sale("Credit Note", "CN-1", 22, A, "Alpha", 1000, 0, 90, 90),
+    sale("Sales", "BL-1", 25, "", "Walk in", 150000, 27000, 0, 0),
+    sale("Sales", "C-101", 26, "", "Cash", 25000, 0, 2250, 2250),
+    sale("Sales", "C-102", 26, "", "Cash", 15000, 0, 1350, 1350),
+    sale("Sales", null, 26, "", "Cash", 10000, 0, 250, 250),
+    sale("Sales", "EXP-1", 27, "", "Overseas", 50000, 0, 0, 0),
+    sale("Sales", "INV-008", 28, C, "Gamma", 2000, 360, 0, 0),
+  ];
+  const salesBytes = buildXlsx([{ name: "Sales Register", rows: salesRows }]);
+
+  const g1 = readXlsx(gstr1Bytes, "GSTR1_April.xlsx");
+  const found = readGstr1Sheets(g1);
+  const sec = Object.fromEntries(found.map((f) => [f.sheet.name, f.section]));
+  eq([sec["b2b,sez,de"], sec["b2ba"], sec["b2cl"], sec["b2cs"], sec["cdnr"], sec["exp"], sec["hsn"]], ["b2b", "skip", "b2cl", "b2cs", "notes", "exports", "skip"], "each sheet is recognised by its name");
+  ok(found.find((f) => f.sheet.name === "b2ba")!.amendment, "amendment sheet is flagged");
+
+  const parts: Gstr1Part[] = found
+    .filter((f) => f.section !== "skip")
+    .map((f) => {
+      const p = prepareGstr1Sheet(f, f.section);
+      eq(p.prepared.missingColumns, [], `${f.sheet.name}: needed columns are found`);
+      eq(p.prepared.counts.must, 0, `${f.sheet.name}: nothing blocks (${p.prepared.issues.filter((i) => i.severity === "must").map((i) => i.title)})`);
+      return { fileName: g1.fileName, sheetName: f.sheet.name, section: f.section as Gstr1Part["section"], month: "2025-04", hasTaxColumns: p.hasTaxColumns, prepared: p.prepared, columnsUsed: [] };
+    });
+  eq(parts.map((p) => p.prepared.rows.length), [9, 1, 2, 1, 1], "rows per sheet");
+  eq(guessReturnMonth(parts.map((p) => p.prepared)), "2025-04", "return month guessed from the invoice dates");
+
+  const info = buildReturnRows(parts, "32");
+  eq(info.blockers, [], "no blockers");
+  const sumR = (f: (r: CleanRow) => number) => info.rows.reduce((s, r) => s + f(r), 0);
+  eq(sumR((r) => r.taxable), 30950000, "GSTR-1 taxable value");
+  eq(sumR((r) => r.igst + r.cgst + r.sgst), 4490000, "GSTR-1 tax worked out from rates");
+  const cn = info.rows.find((r) => r.invoiceNo === "CN-1")!;
+  eq([cn.taxable, cn.cgst, cn.sgst, cn.docType], [-100000, -9000, -9000, "Credit Note"], "credit note is negative");
+  eq(info.rows.find((r) => r.invoiceNo === "EXP-1")!.igst, 0, "export without payment has no tax");
+
+  const sWb = readXlsx(salesBytes, "Sales_April.xlsx");
+  const top = rankSheets(sWb, "sales")[0];
+  const sMap = guessMapping(top.table.headers);
+  const sPrep = prepareTable(top.sheet, top.table, sMap, { kind: "sales", numberOptionalWithoutGstin: true });
+  eq(sPrep.counts.must, 0, "a cash sale without a voucher number does not block");
+  eq(prepareTable(top.sheet, top.table, sMap, { kind: "sales" }).counts.must, 1, "without the option it still blocks, as before");
+  const bookRows = buildBookRows(sPrep.rows);
+  eq(bookRows.reduce((s, r) => s + r.taxable, 0), 30500000, "books taxable value, credit note reducing it");
+
+  const base = reconcileOutput(info.rows, bookRows, 100);
+  eq(base.recon.proposals.map((p) => [p.a.invoiceNo, p.b.invoiceNo, p.reason]).sort(), [["INV-004", "S-004", "number-similar-amount-agrees"], ["INV-009", "INV-009", "gstin-differs"]], "near-matches proposed, including the missing GSTIN");
+  const who = { name: "Tester", on: "2026-01-01" };
+  const pendingR = finalizeOutput(base, {}, who);
+  eq(pendingR.tieOut, { ok: true, differences: [] }, "ties out before review");
+  eq(pendingR.unexplained, { taxable: 0, tax: 0 }, "nothing unexplained before review");
+
+  const same: Record<string, Decision> = Object.fromEntries(base.recon.proposals.map((p) => [p.id, { choice: "same" as const, remark: "" }]));
+  const r = finalizeOutput(base, same, who);
+  eq(r.tieOut, { ok: true, differences: [] }, "ties out after review");
+  eq([r.final.matched.length, r.final.differences.length, r.final.manual.length, r.final.only2b.length, r.final.onlyBooks.length], [5, 1, 2, 1, 1], "groups: matched, differ, confirmed, only GSTR-1, only books");
+  eq([r.totals.ret.taxable - r.totals.books.taxable, r.totals.ret.tax - r.totals.books.tax], [450000, 81000], "overall difference");
+  eq(r.causes.map((c) => [c.key, c.taxable, c.tax]), [["onlyReturn", 700000, 126000], ["onlyBooks", -200000, -36000], ["differences", -50000, -9000], ["pending", 0, 0], ["manual", 0, 0], ["withinTolerance", 0, 0], ["unregistered", 0, 0]], "difference split into causes");
+  eq([r.unregistered.ret.taxable, r.unregistered.books.taxable, r.unregistered.ret.tax, r.unregistered.books.tax], [25000000, 25000000, 3470000, 3470000], "sales without GSTIN agree in total");
+  eq(r.headMismatch.length, 1, "IGST against CGST/SGST is flagged");
+  eq(r.months.map((m) => [m.label, m.ret.tax, m.books.tax]), [["Apr 2025", 4490000, 4409000]], "month-wise");
+  eq(r.unregistered.byRate.map((l) => [l.label, l.ret.taxable, l.books.taxable]), [["0%", 5000000, 5000000], ["5%", 1000000, 1000000], ["18%", 19000000, 19000000]], "sales without GSTIN by rate");
+
+  // Rejecting the missing-GSTIN pair sends the books row back to the totals.
+  const gp = base.recon.proposals.find((p) => p.reason === "gstin-differs")!;
+  const rj = finalizeOutput(base, { ...same, [gp.id]: { choice: "different", remark: "cash sale" } }, who);
+  eq(rj.tieOut, { ok: true, differences: [] }, "ties out after a rejection");
+  eq([rj.final.only2b.length, rj.final.onlyBooks.length, rj.unregistered.books.taxable - r.unregistered.books.taxable], [2, 1, 300000], "rejected books row is compared with sales without GSTIN");
+
+  // Month moved: the same GSTR-1 filed for May against April books.
+  const may = finalizeOutput(reconcileOutput(buildReturnRows(parts.map((p) => ({ ...p, month: "2025-05" })), "32").rows, bookRows), same, who);
+  eq(may.months.map((m) => [m.label, m.ret.tax !== 0, m.books.tax !== 0]), [["Apr 2025", false, true], ["May 2025", true, false]], "GSTR-1 in its return month, books in the invoice month");
+  eq(may.timing, 8, "matched invoices reported in another month are counted");
+  eq(may.tieOut.ok, true, "still ties out across months");
+
+  // Blockers are reported, not guessed round.
+  ok(buildReturnRows(parts.map((p) => ({ ...p, month: "" })), "32").blockers.some((b) => /return month/.test(b)), "a missing return month blocks");
+  const other = buildReturnRows(parts, "29");
+  eq(other.rows.find((x) => x.invoiceNo === "INV-001")!.igst, 180000, "for a Karnataka business the Kerala sale is inter-state");
+
+  // ---- report ----
+  const ctx = {
+    firmName: "Test Firm", preparedBy: "Tester", generatedAt: new Date(), result: r, parts, returnInfo: info, bookRows,
+    books: { name: "Sales_April.xlsx", sheetName: "Sales Register", prepared: sPrep, columnsUsed: ["Taxable ← F"] },
+    ownState: "32", tolerance: 100,
+  };
+  const bytes = buildOutputReport(ctx);
+  validateXlsx(bytes, "output report");
+  const back = readXlsx(bytes, "r.xlsx");
+  eq(back.sheets.map((s) => s.name), ["Summary", "Month-wise", "Sales without GSTIN", "Matched", "Matched with differences", "Tax head differs", "Manually confirmed", "Only in GSTR-1", "Only in books", "Pending review", "Data checks"], "report sheets");
+  const flat = (n: string) => back.sheets.find((s) => s.name === n)!.rows;
+  const summary = flat("Summary");
+  eq(summary.find((x) => x[0] === "Unexplained")!.slice(1, 3), [0, 0], "report: nothing unexplained");
+  eq(summary.find((x) => x[0] === "Total tax")!.slice(1, 4), [44900, 44090, 810], "report: tax at a glance");
+  eq(flat("Matched").filter((x) => typeof x[0] === "string" && x[0].startsWith("Total")).length, 1, "report: matched sheet has its total");
+  eq(flat("Only in GSTR-1").some((x) => x[2] === "INV-005"), true, "report: the unmatched invoice is listed");
+  eq(outputReportFileName(r), "Output_Reconciliation_Apr2025.xlsx", "report file name");
+  const none = finalizeOutput(reconcileOutput([], []), {}, who);
+  validateXlsx(buildOutputReport({ ...ctx, result: none, parts: [], returnInfo: buildReturnRows([], "32"), bookRows: [] }), "empty output report");
+
+  // ---- random data must always tie out ----
+  let seed = 7;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  let failed = 0;
+  for (let t = 0; t < 60; t++) {
+    const mk = (i: number, side: "r" | "b"): CleanRow => {
+      const g = [A, B, C, "", ""][rnd(5)];
+      const row = R({ gstin: g, invoiceNo: (rnd(3) ? "INV-" : "S-") + rnd(40), taxable: (rnd(9) - 1) * 10000, date: `2025-0${4 + rnd(3)}-1${rnd(9)}` });
+      return side === "r" ? ({ ...row, period: `2025-0${4 + rnd(3)}`, section: g ? "b2b" : "b2cs", headUnknown: false } as ReturnRow) : row;
+    };
+    const rr = Array.from({ length: 5 + rnd(60) }, (_, i) => mk(i, "r")) as ReturnRow[];
+    const bb = Array.from({ length: 5 + rnd(60) }, (_, i) => mk(i, "b"));
+    const bs = reconcileOutput(rr, bb, [0, 100, 1000][rnd(3)]);
+    const dec: Record<string, Decision> = {};
+    for (const p of bs.recon.proposals) if (rnd(4)) dec[p.id] = { choice: (["same", "different", "skip"] as const)[rnd(3)], remark: "" };
+    const out = finalizeOutput(bs, dec, who);
+    if (!out.tieOut.ok) {
+      failed++;
+      if (failed === 1) console.log(out.tieOut.differences);
+    }
+  }
+  eq(failed, 0, "60 random data sets all tie out");
+
+  if (process.env.GST_TEST_OUT) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fsw = require("node:fs") as typeof import("node:fs");
+    fsw.writeFileSync(process.env.GST_TEST_OUT + "/GSTR1_output_dummy.xlsx", gstr1Bytes);
+    fsw.writeFileSync(process.env.GST_TEST_OUT + "/Tally_sales_output_dummy.xlsx", salesBytes);
+  }
 }
 
 // Optional: save the dummy workbooks so they can be opened by hand in the browser tool.

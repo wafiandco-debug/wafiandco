@@ -1,22 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import ColumnEditor from "@/components/staff/gst/ColumnEditor";
+import IssueList, { SEVERITY_STYLE } from "@/components/staff/gst/IssueList";
 import { BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { FIELDS, KIND_LABELS, requiredFields } from "@/lib/gst/fields";
+import { FIELDS, KIND_LABELS } from "@/lib/gst/fields";
 import { guessMapping } from "@/lib/gst/mapping";
 import { prepareTable } from "@/lib/gst/prepare";
 import { readWorkbookFile, UnsupportedFileError } from "@/lib/gst/readWorkbook";
 import { columnLetter, rankSheets } from "@/lib/gst/table";
 import type { ColumnMapping, FieldKey, FileKind, PreparedTable, RawWorkbook, Severity } from "@/lib/gst/types";
 import type { SheetCandidate } from "@/lib/gst/table";
-
-const SEVERITY_STYLE: Record<Severity, { label: string; chip: string; ring: string }> = {
-  must: { label: "Must fix", chip: "bg-red-100 text-red-700", ring: "border-red-200" },
-  review: { label: "Review", chip: "bg-amber-100 text-amber-800", ring: "border-amber-200" },
-  info: { label: "Information", chip: "bg-sky-100 text-sky-800", ring: "border-sky-200" },
-};
-
-
 
 function financialYears(): number[] {
   const now = new Date();
@@ -43,12 +37,14 @@ interface Props {
   defaultKind: FileKind;
   /** Shown below the data check once the file is ready to use (no missing columns). */
   children?: (ctx: WorkbenchContext) => ReactNode;
+  /** A row without a GSTIN need not have an invoice number. */
+  numberOptionalWithoutGstin?: boolean;
   /** Called with the loaded file once it has no missing columns and no Must-fix items, and with null otherwise. */
   onReady?: (ctx: WorkbenchContext | null) => void;
 }
 
 /** Loads a file in the browser, finds the table, confirms the columns and runs the data check. */
-export default function FileWorkbench({ tool, kinds, defaultKind, children, onReady }: Props) {
+export default function FileWorkbench({ tool, kinds, defaultKind, children, onReady, numberOptionalWithoutGstin }: Props) {
   const [kind, setKind] = useState<FileKind>(defaultKind);
   const [fy, setFy] = useState<number | undefined>(undefined);
   const [workbook, setWorkbook] = useState<RawWorkbook | null>(null);
@@ -67,8 +63,8 @@ export default function FileWorkbench({ tool, kinds, defaultKind, children, onRe
   const mapping: ColumnMapping = overrides?.key === mappingKey ? overrides.mapping : guessed;
 
   const prepared = useMemo(
-    () => (chosen ? prepareTable(chosen.sheet, chosen.table, mapping, { kind, financialYear: fy }) : null),
-    [chosen, mapping, kind, fy],
+    () => (chosen ? prepareTable(chosen.sheet, chosen.table, mapping, { kind, financialYear: fy, numberOptionalWithoutGstin }) : null),
+    [chosen, mapping, kind, fy, numberOptionalWithoutGstin],
   );
 
   const columnsUsed = useMemo(
@@ -127,10 +123,6 @@ export default function FileWorkbench({ tool, kinds, defaultKind, children, onRe
     if (cols.length === 0) delete next[field];
     setOverrides({ key: mappingKey, mapping: next });
   }
-
-  const needed = new Set<FieldKey>(requiredFields(kind));
-  const sortedFields = [...FIELDS].sort((a, b) => Number(needed.has(b.key)) - Number(needed.has(a.key)));
-  const taxFields: FieldKey[] = ["igst", "cgst", "sgst"];
 
   return (
     <div className="space-y-6">
@@ -227,59 +219,7 @@ export default function FileWorkbench({ tool, kinds, defaultKind, children, onRe
               The tool guessed which column is which from the headings. Correct anything that looks wrong. Where an
               accounts export has a column for each sales or purchase ledger, add them all under the same name.
             </p>
-            <div className="mt-4 divide-y divide-navy/10">
-              {sortedFields.map((f) => {
-                const isNeeded = needed.has(f.key) || (taxFields.includes(f.key) && prepared.missingColumns.some((m) => /Tax amounts/.test(m)));
-                const cols = mapping[f.key] ?? [];
-                const options = chosen.table.headers.map((h, i) => ({ i, text: `${columnLetter(i)}: ${h || "(no heading)"}` }));
-                return (
-                  <div key={f.key} className="grid gap-2 py-3 md:grid-cols-[14rem_1fr]">
-                    <div>
-                      <p className="text-sm font-medium text-navy">
-                        {f.label}
-                        {isNeeded && <span className="ml-1 text-xs font-normal text-red-600">needed</span>}
-                      </p>
-                      <p className="text-xs text-navy/50">{f.help}</p>
-                    </div>
-                    <div className="flex flex-wrap items-start gap-2">
-                      {cols.map((c, idx) => (
-                        <span key={c} className="flex items-center gap-1 rounded-lg bg-mist px-3 py-1.5 text-sm text-navy">
-                          {options[c]?.text ?? `Column ${columnLetter(c)}`}
-                          <button
-                            type="button"
-                            aria-label={`Remove ${options[c]?.text}`}
-                            className="ml-1 text-navy/50 hover:text-red-600"
-                            onClick={() => setColumns(f.key, cols.filter((_, j) => j !== idx))}
-                          >
-                            ×
-                          </button>
-                        </span>
-                      ))}
-                      {(f.multi || cols.length === 0) && (
-                        <select
-                          aria-label={`Add a column for ${f.label}`}
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value === "") return;
-                            setColumns(f.key, [...cols, Number(e.target.value)].sort((a, b) => a - b));
-                          }}
-                          className="rounded-lg border border-navy/20 px-3 py-1.5 text-sm text-navy"
-                        >
-                          <option value="">{cols.length ? "+ add another column" : "— not in this file —"}</option>
-                          {options
-                            .filter((o) => !cols.includes(o.i))
-                            .map((o) => (
-                              <option key={o.i} value={o.i}>
-                                {o.text}
-                              </option>
-                            ))}
-                        </select>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
+            <ColumnEditor headers={chosen.table.headers} kind={kind} mapping={mapping} missing={prepared.missingColumns} onChange={setColumns} />
           </div>
 
           <div className={CARD}>
@@ -315,32 +255,7 @@ export default function FileWorkbench({ tool, kinds, defaultKind, children, onRe
                   ))}
                 </div>
 
-                <div className="mt-5 space-y-3">
-                  {prepared.issues.map((g) => (
-                    <details key={g.code} className={`rounded-xl border ${SEVERITY_STYLE[g.severity].ring} p-4`}>
-                      <summary className="flex cursor-pointer flex-wrap items-center gap-2 text-sm font-medium text-navy">
-                        <span className={`rounded-full px-2.5 py-0.5 text-xs ${SEVERITY_STYLE[g.severity].chip}`}>
-                          {SEVERITY_STYLE[g.severity].label}
-                        </span>
-                        {g.title}
-                        <span className="text-navy/50">({g.rows.length})</span>
-                      </summary>
-                      <p className="mt-3 text-sm text-navy/80">{g.explain}</p>
-                      <p className="mt-1 text-sm text-navy/80">
-                        <strong>What to do:</strong> {g.action}
-                      </p>
-                      <ul className="mt-3 max-h-64 space-y-1 overflow-y-auto text-sm text-navy/80">
-                        {g.rows.slice(0, 100).map((r, i) => (
-                          <li key={i}>
-                            Row {r.row}
-                            {r.detail ? <span className="text-navy/60"> — {r.detail}</span> : null}
-                          </li>
-                        ))}
-                        {g.rows.length > 100 && <li className="text-navy/50">…and {g.rows.length - 100} more</li>}
-                      </ul>
-                    </details>
-                  ))}
-                </div>
+                <IssueList issues={prepared.issues} />
               </>
             )}
           </div>

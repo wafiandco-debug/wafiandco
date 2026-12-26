@@ -46,17 +46,28 @@ interface PairNote {
   (p: Pair): string;
 }
 
-function pairSheet(
+/** How the return side is named, and what its extra column shows. */
+export interface ReturnSide {
+  name: string;
+  columnHead: string;
+  columnValue: (d: Doc) => string;
+}
+
+const GSTR2B_SIDE: ReturnSide = { name: "GSTR-2B", columnHead: "ITC status in GSTR-2B", columnValue: (d) => d.itc };
+const refsText = (d: Doc) => (d.srcRefs ? (d.srcRefs.length > 4 ? d.srcRefs.slice(0, 4).join("; ") + ` … (${d.srcRefs.length} rows)` : d.srcRefs.join("; ")) : rowsText(d.srcRows));
+
+export function pairSheet(
   title: string,
   subtitle: string,
   pairs: Pair[],
   note: PairNote,
   extra?: { heads: string[]; cells: (p: Pair) => CellInput[] },
+  side: ReturnSide = GSTR2B_SIDE,
 ): { rows: CellInput[][]; widths: number[] } {
   const heads = [
-    "GSTIN", "Party", "Invoice no. (GSTR-2B)", "Invoice no. (books)", "Date (GSTR-2B)", "Date (books)",
-    "Taxable GSTR-2B (₹)", "Taxable books (₹)", "Taxable difference (₹)", "Tax GSTR-2B (₹)", "Tax books (₹)", "Tax difference (₹)",
-    "ITC status in GSTR-2B", "Rows in GSTR-2B file", "Rows in books file", "What to check",
+    "GSTIN", "Party", `Invoice no. (${side.name})`, "Invoice no. (books)", `Date (${side.name})`, "Date (books)",
+    `Taxable ${side.name} (₹)`, "Taxable books (₹)", "Taxable difference (₹)", `Tax ${side.name} (₹)`, "Tax books (₹)", "Tax difference (₹)",
+    side.columnHead, `Rows in ${side.name} file`, "Rows in books file", "What to check",
     ...(extra?.heads ?? []),
   ];
   const rows: CellInput[][] = [[{ v: title, s: "title" }], [{ v: subtitle, s: "subtitle" }], [], heads.map((h) => ({ v: h, s: "header" as const }))];
@@ -76,9 +87,9 @@ function pairSheet(
       { v: rupees(p.a.tax), s: "money" },
       { v: rupees(p.b.tax), s: "money" },
       { v: rupees(p.taxDiff), f: `J${r}-K${r}`, s: "money" },
-      { v: p.a.itc, s: "textCenter" },
-      { v: rowsText(p.a.srcRows), s: "text" },
-      { v: rowsText(p.b.srcRows), s: "text" },
+      { v: side.columnValue(p.a), s: "textCenter" },
+      { v: refsText(p.a), s: "text" },
+      { v: refsText(p.b), s: "text" },
       { v: note(p), s: "textWrap" },
       ...(extra?.cells(p) ?? []),
     ]);
@@ -103,14 +114,15 @@ function pairSheet(
   return { rows, widths: [18, 26, 18, 18, 12, 12, 16, 16, 16, 14, 14, 14, 12, 16, 16, 52, 40, 36, 18, 14] };
 }
 
-function docSheet(
+export function docSheet(
   title: string,
   subtitle: string,
   docs: Doc[],
   showItc: boolean,
   note: (d: Doc) => string,
+  side: ReturnSide = GSTR2B_SIDE,
 ): { rows: CellInput[][]; widths: number[] } {
-  const heads = ["GSTIN", "Party", "Invoice no.", "Date", "Taxable value (₹)", "IGST (₹)", "CGST (₹)", "SGST / UTGST (₹)", "Cess (₹)", "Total tax (₹)", showItc ? "ITC status in GSTR-2B" : "", "Rows in file", "What to check"];
+  const heads = ["GSTIN", "Party", "Invoice no.", "Date", "Taxable value (₹)", "IGST (₹)", "CGST (₹)", "SGST / UTGST (₹)", "Cess (₹)", "Total tax (₹)", showItc ? side.columnHead : "", "Rows in file", "What to check"];
   const rows: CellInput[][] = [[{ v: title, s: "title" }], [{ v: subtitle, s: "subtitle" }], [], heads.map((h) => ({ v: h, s: "header" as const }))];
   const first = rows.length + 1;
   const sorted = [...docs].sort((a, b) => (a.date ?? "").localeCompare(b.date ?? "") || a.gstin.localeCompare(b.gstin) || a.invoiceKey.localeCompare(b.invoiceKey));
@@ -121,7 +133,7 @@ function docSheet(
       { v: rupees(d.taxable), s: "money" }, { v: rupees(d.igst), s: "money" }, { v: rupees(d.cgst), s: "money" },
       { v: rupees(d.sgst), s: "money" }, { v: rupees(d.cess), s: "money" },
       { v: rupees(d.tax), f: `SUM(F${r}:I${r})`, s: "money" },
-      { v: showItc ? d.itc : "", s: "textCenter" }, { v: rowsText(d.srcRows), s: "text" }, { v: note(d), s: "textWrap" },
+      { v: showItc ? side.columnValue(d) : "", s: "textCenter" }, { v: refsText(d), s: "text" }, { v: note(d), s: "textWrap" },
     ]);
   }
   if (docs.length === 0) rows.push([{ v: "Nothing here.", s: "note" }]);

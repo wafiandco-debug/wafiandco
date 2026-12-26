@@ -9,7 +9,7 @@ export type DocKind = "invoice" | "credit";
 /** One invoice (or credit note) on one side, with its rows added together. */
 export interface Doc {
   id: string;
-  side: "gstr2b" | "books";
+  side: "gstr2b" | "gstr1" | "books";
   gstin: string;
   partyName: string;
   invoiceNo: string;
@@ -28,6 +28,8 @@ export interface Doc {
   period: string;
   /** Row numbers in the source file. More than one means rows were added together. */
   srcRows: number[];
+  /** "file · sheet row n" for each row, when rows come from several sheets. */
+  srcRefs?: string[];
 }
 
 export type PairReason =
@@ -89,17 +91,23 @@ function isCredit(row: CleanRow): boolean {
   return /credit|\bcdn|\bcn\b/i.test(row.docType) || row.taxable < 0;
 }
 
-/** Adds the rows of one side into documents. A GSTR-2B credit note is shown positive, so it is flipped to compare with the books. */
-export function buildDocs(rows: CleanRow[], side: "gstr2b" | "books"): Doc[] {
+/** A credit note entered with positive figures is turned negative, so that it reduces the totals. */
+export function signCreditNotes<T extends CleanRow>(rows: T[]): T[] {
+  return rows.map((r) =>
+    isCredit(r) && r.taxable > 0 ? { ...r, taxable: -r.taxable, igst: -r.igst, cgst: -r.cgst, sgst: -r.sgst, cess: -r.cess } : r,
+  );
+}
+
+/** Adds the rows of one side into documents, with credit notes negative on both sides. */
+export function buildDocs(rows: CleanRow[], side: Doc["side"]): Doc[] {
   const map = new Map<string, Doc>();
-  for (const r of rows) {
+  for (const r of signCreditNotes(rows)) {
     const credit = isCredit(r);
-    const flip = side === "gstr2b" && credit && r.taxable > 0 ? -1 : 1;
     const key = `${r.gstin}|${r.invoiceKey}|${credit ? "c" : "i"}`;
     let d = map.get(key);
     if (!d) {
       d = {
-        id: `${side === "gstr2b" ? "2b" : "bk"}:${r.srcRow}`,
+        id: `${side}:${r.source ?? ""}:${r.srcRow}`,
         side,
         gstin: r.gstin,
         partyName: r.partyName,
@@ -119,13 +127,14 @@ export function buildDocs(rows: CleanRow[], side: "gstr2b" | "books"): Doc[] {
       };
       map.set(key, d);
     }
-    d.taxable += flip * r.taxable;
-    d.igst += flip * r.igst;
-    d.cgst += flip * r.cgst;
-    d.sgst += flip * r.sgst;
-    d.cess += flip * r.cess;
-    d.tax += flip * (r.igst + r.cgst + r.sgst + r.cess);
+    d.taxable += r.taxable;
+    d.igst += r.igst;
+    d.cgst += r.cgst;
+    d.sgst += r.sgst;
+    d.cess += r.cess;
+    d.tax += r.igst + r.cgst + r.sgst + r.cess;
     d.srcRows.push(r.srcRow);
+    if (r.source) (d.srcRefs ??= []).push(`${r.source} row ${r.srcRow}`);
     if (!d.date && r.date) d.date = r.date;
     if (!d.partyName && r.partyName) d.partyName = r.partyName;
   }

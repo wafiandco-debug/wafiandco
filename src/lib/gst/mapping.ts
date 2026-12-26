@@ -39,9 +39,10 @@ export function guessMapping(headers: string[]): ColumnMapping {
 }
 
 /** Required columns not mapped yet, as plain-language labels. */
-export function missingColumns(mapping: ColumnMapping, kind: FileKind): string[] {
+export function missingColumns(mapping: ColumnMapping, kind: FileKind, summaryRows = false): string[] {
   const missing: string[] = [];
-  for (const key of requiredFields(kind)) {
+  // A summary sheet (GSTR-1 B2C small) has no invoice numbers or dates.
+  for (const key of summaryRows ? (["taxable"] as FieldKey[]) : requiredFields(kind)) {
     if (!mapping[key]?.length) missing.push(FIELD_BY_KEY[key].label);
   }
   const hasTax = !!(mapping.igst?.length || mapping.cgst?.length || mapping.sgst?.length);

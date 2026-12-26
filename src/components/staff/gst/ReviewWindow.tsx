@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import { formatIsoDate } from "@/lib/gst/dates";
 import { formatRupees } from "@/lib/gst/numbers";
-import { diffChars, REASON_TEXT, type Decision, type DiffPart, type Doc, type Proposal } from "@/lib/gst/reconcile";
+import { diffChars, REASON_TEXT, type Decision, type DiffPart, type Doc, type PairReason, type Proposal } from "@/lib/gst/reconcile";
 
 const money = (paise: number) => formatRupees(paise);
 
@@ -33,7 +33,7 @@ function Field({ label, children, differs }: { label: string; children: React.Re
   );
 }
 
-function DocCard({ title, doc, other, invoice }: { title: string; doc: Doc; other: Doc; invoice: DiffPart[] }) {
+function DocCard({ title, doc, other, invoice, party }: { title: string; doc: Doc; other: Doc; invoice: DiffPart[]; party: string }) {
   return (
     <div className="rounded-xl border border-navy/10 p-4">
       <p className="text-xs font-semibold uppercase tracking-wider text-saffron">{title}</p>
@@ -41,7 +41,7 @@ function DocCard({ title, doc, other, invoice }: { title: string; doc: Doc; othe
         <Field label="Invoice no." differs={doc.invoiceNo !== other.invoiceNo}>
           <Marked parts={invoice} />
         </Field>
-        <Field label="Supplier GSTIN" differs={doc.gstin !== other.gstin}>
+        <Field label={`${party} GSTIN`} differs={doc.gstin !== other.gstin}>
           <span className="font-mono">{doc.gstin || "–"}</span>
         </Field>
         <Field label="Party">{doc.partyName || "–"}</Field>
@@ -73,10 +73,15 @@ interface Props {
   proposals: Proposal[];
   decisions: Record<string, Decision | undefined>;
   onChange: (next: Record<string, Decision | undefined>) => void;
+  /** Name of the return being compared with the books. */
+  returnName?: string;
+  /** The other party: supplier for purchases, customer for sales. */
+  party?: "Supplier" | "Customer";
+  reasons?: Record<PairReason, string>;
 }
 
 /** Shows each proposed near-match side by side for a person to confirm. */
-export default function ReviewWindow({ proposals, decisions, onChange }: Props) {
+export default function ReviewWindow({ proposals, decisions, onChange, returnName = "GSTR-2B", party = "Supplier", reasons = REASON_TEXT }: Props) {
   const [index, setIndex] = useState(0);
   // The remark being typed, tied to the pair it was typed for.
   const [draft, setDraft] = useState<{ id: string; text: string } | null>(null);
@@ -127,7 +132,7 @@ export default function ReviewWindow({ proposals, decisions, onChange }: Props) 
   function applyAll(choice: "same" | "different") {
     if (!current || sameReason.length === 0) return;
     const word = choice === "same" ? "the same invoice" : "different invoices";
-    if (!window.confirm(`Mark all ${sameReason.length} undecided pairs with this reason as ${word}?\n\n“${REASON_TEXT[current.reason]}”\n\nEach one is still recorded with your name and the date.`)) return;
+    if (!window.confirm(`Mark all ${sameReason.length} undecided pairs with this reason as ${word}?\n\n“${reasons[current.reason]}”\n\nEach one is still recorded with your name and the date.`)) return;
     const next = { ...decisions };
     for (const p of sameReason) next[p.id] = { choice, remark: remark.trim() };
     onChange(next);
@@ -214,21 +219,21 @@ export default function ReviewWindow({ proposals, decisions, onChange }: Props) 
       {current && diff && (
         <>
           <p className="mt-4 rounded-lg bg-saffron/10 px-4 py-2.5 text-sm text-navy">
-            <strong>Why the tool proposed this:</strong> {REASON_TEXT[current.reason]}.
+            <strong>Why the tool proposed this:</strong> {reasons[current.reason]}.
             {current.otherCandidates > 0 && ` ${current.otherCandidates} other possible match${current.otherCandidates === 1 ? "" : "es"} on the books side.`}
             {" "}Differences are highlighted.
           </p>
           <div className="mt-4 grid gap-4 md:grid-cols-2">
-            <DocCard title="GSTR-2B" doc={current.a} other={current.b} invoice={diff.a} />
-            <DocCard title="Books" doc={current.b} other={current.a} invoice={diff.b} />
+            <DocCard title={returnName} doc={current.a} other={current.b} invoice={diff.a} party={party} />
+            <DocCard title="Books" doc={current.b} other={current.a} invoice={diff.b} party={party} />
           </div>
           <p className="mt-3 text-sm text-navy/70">
-            Difference (GSTR-2B minus books): taxable value ₹{money(current.taxableDiff)}, tax ₹{money(current.taxDiff)}.
+            Difference ({returnName} minus books): taxable value ₹{money(current.taxableDiff)}, tax ₹{money(current.taxDiff)}.
           </p>
 
           <label className="mt-4 block text-sm font-medium text-navy">
             Remark (optional, goes into the report)
-            <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={200} placeholder="For example: supplier used the old invoice series" className={INPUT} />
+            <input value={remark} onChange={(e) => setRemark(e.target.value)} maxLength={200} placeholder={party === "Customer" ? "For example: number typed wrongly in the books" : "For example: supplier used the old invoice series"} className={INPUT} />
           </label>
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" onClick={() => decide("same")} className="rounded-full bg-emerald-600 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-700">
@@ -260,7 +265,7 @@ export default function ReviewWindow({ proposals, decisions, onChange }: Props) 
           <thead className="text-left text-xs uppercase tracking-wide text-navy/50">
             <tr>
               <th className="py-1 pr-3">#</th>
-              <th className="py-1 pr-3">GSTR-2B</th>
+              <th className="py-1 pr-3">{returnName}</th>
               <th className="py-1 pr-3">Books</th>
               <th className="py-1 pr-3 text-right">Tax difference</th>
               <th className="py-1">Decision</th>

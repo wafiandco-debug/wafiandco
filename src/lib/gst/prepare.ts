@@ -29,6 +29,10 @@ export interface PrepareOptions {
   /** Start year of the financial year, for example 2025 for FY 2025-26. Optional. */
   financialYear?: number;
   date1904?: boolean;
+  /** Rows are totals, not invoices (GSTR-1 B2C small): no invoice number or date is expected. */
+  summaryRows?: boolean;
+  /** A row without a GSTIN need not have an invoice number (its figures are compared in total only). */
+  numberOptionalWithoutGstin?: boolean;
 }
 
 const VALID_RATES = [0, 0.1, 0.25, 1, 1.5, 3, 5, 6, 7.5, 12, 14, 18, 28, 40];
@@ -152,7 +156,7 @@ export function prepareTable(
   opts: PrepareOptions,
 ): PreparedTable {
   const { kind } = opts;
-  const missing = missingColumns(mapping, kind);
+  const missing = missingColumns(mapping, kind, opts.summaryRows);
   const changeCounts: Record<ChangeKind, number> = {
     "gstin-cleaned": 0,
     "invoice-no-cleaned": 0,
@@ -271,7 +275,7 @@ export function prepareTable(
       if (gstin !== gstinRaw.trim()) logChange(srcRow, "gstin-cleaned", "GSTIN", gstinRaw, gstin);
     }
     if (!gstin) {
-      addIssue(isB2BKind ? "GSTIN_MISSING" : "GSTIN_MISSING_OK", srcRow);
+      if (!opts.summaryRows) addIssue(isB2BKind ? "GSTIN_MISSING" : "GSTIN_MISSING_OK", srcRow);
     } else {
       const st = checkGstin(gstin);
       if (st !== "valid") {
@@ -286,15 +290,17 @@ export function prepareTable(
 
     const invRawCell = (mapping.invoiceNo ?? []).map((c) => row[c] ?? null).find((v) => cellText(v) !== "") ?? null;
     const invoiceNo = invRawCell === null ? "" : cleanInvoiceNo(typeof invRawCell === "number" ? invRawCell : cellText(invRawCell));
-    if (!invoiceNo) addIssue("INVOICE_NO_MISSING", srcRow);
-    else if (typeof invRawCell === "string" && invRawCell !== invoiceNo) {
+    if (!invoiceNo) {
+      if (!opts.summaryRows && !(opts.numberOptionalWithoutGstin && !gstin)) addIssue("INVOICE_NO_MISSING", srcRow);
+    } else if (typeof invRawCell === "string" && invRawCell !== invoiceNo) {
       logChange(srcRow, "invoice-no-cleaned", "Invoice number", invRawCell, invoiceNo);
     }
 
     // ---- date ----
     let date: string | null = null;
-    if (dateCell === null) addIssue("DATE_MISSING", srcRow);
-    else {
+    if (dateCell === null) {
+      if (!opts.summaryRows) addIssue("DATE_MISSING", srcRow);
+    } else {
       const d = parseDate(dateCell, opts.date1904);
       if (d.status === "ok") {
         date = d.iso;

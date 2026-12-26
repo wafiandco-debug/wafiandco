@@ -8,8 +8,8 @@ const tools = [
   {
     title: "Output Reconciliation",
     subtitle: "GSTR-1 vs Accounts",
-    body: "Match outward supplies in GSTR-1 against the sales register, with a month-wise table.",
-    href: null,
+    body: "Match GSTR-1 against the sales register, confirm near-matches, and get a month-wise Excel report.",
+    href: "/staff/gst-tools/output-reconciliation",
   },
   {
     title: "Input Reconciliation",

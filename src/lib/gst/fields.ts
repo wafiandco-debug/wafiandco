@@ -38,7 +38,7 @@ export const FIELDS: FieldDef[] = [
     phrases: [
       "supplier invoice no", "invoice number", "invoice no", "invoice num", "inv number", "inv no",
       "bill number", "bill no", "voucher number", "voucher no", "vch no", "document number",
-      "document no", "doc no", "ref no", "invoice",
+      "document no", "doc no", "ref no", "note refund voucher number", "note number", "note no", "invoice",
     ],
     exclude: ["date", "value", "type", "amount"],
     help: "The invoice, bill or voucher number.",
@@ -50,7 +50,7 @@ export const FIELDS: FieldDef[] = [
     multi: false,
     phrases: [
       "invoice date", "inv date", "bill date", "voucher date", "document date", "doc date",
-      "date of invoice", "date",
+      "date of invoice", "note refund voucher date", "note date", "date",
     ],
     exclude: ["filing", "irn", "due", "period", "e way", "ewb", "update"],
     help: "The date on the invoice.",
@@ -62,7 +62,7 @@ export const FIELDS: FieldDef[] = [
     multi: false,
     phrases: [
       "total invoice value", "invoice value", "gross total", "invoice amount", "bill amount",
-      "document value", "bill value", "total value", "gross amount",
+      "document value", "bill value", "total value", "gross amount", "note refund voucher value", "note value",
     ],
     help: "Total of the invoice including tax. Optional, but it lets the tool check the arithmetic.",
   },
@@ -153,7 +153,7 @@ export const FIELDS: FieldDef[] = [
     label: "Document type",
     type: "text",
     multi: false,
-    phrases: ["invoice type", "document type", "note type", "voucher type", "doc type", "type of document"],
+    phrases: ["invoice type", "document type", "note type", "export type", "voucher type", "vch type", "doc type", "type of document"],
     help: "Invoice, credit note or debit note.",
   },
   {

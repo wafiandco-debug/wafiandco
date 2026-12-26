@@ -96,6 +96,8 @@ export interface CleanRow {
   docType: string;
   itc: string;
   period: string;
+  /** File and sheet the row came from, when more than one is loaded. */
+  source?: string;
 }
 
 export type Severity = "must" | "review" | "info";

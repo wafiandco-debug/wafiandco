@@ -1,3 +1,4 @@
+import { signCreditNotes } from "./reconcile";
 import { stateCodeFromText } from "./states";
 import type { CleanRow } from "./types";
 
@@ -112,7 +113,8 @@ export function snapRate(rate: number): number {
   return best === rate ? Math.round(rate * 100) / 100 : best;
 }
 
-export function buildRateSummary(rows: CleanRow[], opts: SummaryOptions = {}): RateSummary {
+export function buildRateSummary(input: CleanRow[], opts: SummaryOptions = {}): RateSummary {
+  const rows = signCreditNotes(input);
   // --- which financial year ---
   let financialYear = opts.financialYear;
   let yearFromData = false;
