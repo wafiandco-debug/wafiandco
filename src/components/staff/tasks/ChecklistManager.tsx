@@ -14,7 +14,7 @@ type Naming = { mode: "add" | "rename"; groupId: string; name: string };
 const LINK = "font-medium text-navy hover:text-saffron";
 const QUIET_LINK = "font-medium text-navy/40 hover:text-red-600";
 
-export default function ChecklistManager() {
+export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
   const [lists, setLists] = useState<Lists | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,17 +126,21 @@ export default function ChecklistManager() {
                 + Sub-group
               </button>
             )}
-            <button type="button" className={LINK} onClick={() => setNaming({ mode: "rename", groupId: g.id, name: g.name })}>
-              Rename
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              className={QUIET_LINK}
-              onClick={() => confirm(`Delete "${g.name}", with its sub-groups and checklists? Existing tasks are kept.`) && act({ action: "delete-group", id: g.id })}
-            >
-              Delete
-            </button>
+            {canEdit && (
+              <>
+                <button type="button" className={LINK} onClick={() => setNaming({ mode: "rename", groupId: g.id, name: g.name })}>
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={QUIET_LINK}
+                  onClick={() => confirm(`Delete "${g.name}", with its sub-groups and checklists? Existing tasks are kept.`) && act({ action: "delete-group", id: g.id })}
+                >
+                  Delete
+                </button>
+              </>
+            )}
           </span>
         </div>
         {naming?.groupId === g.id && namingForm(naming.mode === "add" ? "New sub-group name" : "Group name")}
@@ -155,14 +159,16 @@ export default function ChecklistManager() {
                       </span>
                       {p.name} <span className="text-navy/50">({p.items.length})</span>
                     </button>
-                    <span className="flex shrink-0 gap-3 text-xs">
-                      <button type="button" className={LINK} onClick={() => setDraft({ ...p, items: [...p.items] })}>
-                        Edit
-                      </button>
-                      <button type="button" className={QUIET_LINK} disabled={busy} onClick={() => confirm(`Delete the checklist "${p.name}"?`) && act({ action: "delete-preset", id: p.id })}>
-                        Delete
-                      </button>
-                    </span>
+                    {canEdit && (
+                      <span className="flex shrink-0 gap-3 text-xs">
+                        <button type="button" className={LINK} onClick={() => setDraft({ ...p, items: [...p.items] })}>
+                          Edit
+                        </button>
+                        <button type="button" className={QUIET_LINK} disabled={busy} onClick={() => confirm(`Delete the checklist "${p.name}"?`) && act({ action: "delete-preset", id: p.id })}>
+                          Delete
+                        </button>
+                      </span>
+                    )}
                   </div>
                   {open === p.id && (
                     <ol className="mt-2 list-decimal space-y-1 pl-9 text-sm text-navy/70">
@@ -189,7 +195,7 @@ export default function ChecklistManager() {
       <h1 className="mt-3 font-serif text-2xl text-navy">Checklists</h1>
       <p className="mt-1 text-sm text-navy/60">
         A new task copies the items, so changing a checklist here doesn&apos;t alter tasks already
-        created.
+        created.{!canEdit && " Only a Super Admin can edit or delete."}
       </p>
       {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
       {!lists && !error && <p className="mt-4 text-sm text-navy/60">Loading…</p>}

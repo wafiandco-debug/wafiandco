@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import { ROLE_LABELS, groupOptions, groupPath, isWithin, type Board } from "@/lib/tasks/rules";
+import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
 import ItemsEditor from "./ItemsEditor";
@@ -52,7 +53,7 @@ export default function TaskForm({
     setBusy(true);
     setError("");
     try {
-      await call("/api/staff/tasks", "POST", {
+      const created = await call<{ id: string }>("/api/staff/tasks", "POST", {
         title,
         clientCode: client.code,
         clientName: client.name,
@@ -64,6 +65,7 @@ export default function TaskForm({
         monthly,
         notes,
       });
+      if (assigneeId === board.me.id) markSeen(board.me.id, created.id);
       onDone();
     } catch (err) {
       setError((err as Error).message);

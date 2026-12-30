@@ -451,6 +451,11 @@ export async function deleteTask(db: SupabaseClient, me: Me, id: string) {
 export async function checklistAction(db: SupabaseClient, me: Me, body: Row) {
   requireManager(me);
   const action = cleanText(body?.action, 30);
+  // Managers may add groups and checklists; changing or removing them is for Super Admins.
+  const changes = ["rename-group", "delete-group", "delete-preset"].includes(action) || (action === "save-preset" && body?.id);
+  if (changes && !isSuper(me.role)) {
+    throw new TaskError(403, "Only a Super Admin can edit or delete checklists and groups.");
+  }
 
   const sameName = "There is already a group with that name here.";
   if (action === "add-group") {

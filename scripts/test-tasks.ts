@@ -3,6 +3,9 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cleanClient, normaliseConstitution, parseClientSheets, parseYear } from "../src/lib/tasks/clientRules";
 import * as C from "../src/lib/tasks/clients";
+import { createECDH } from "node:crypto";
+import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
+import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
 import { groupOptions, groupPath, isWithin, bucketOf, dueDateFor, isDate, periodsAfter, todayIST, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
 
@@ -29,15 +32,20 @@ async function rejects(p: Promise<unknown>, status: number, label: string) {
 let seq = 0;
 const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 
+// Never gives the same time twice, so ordering by creation is predictable.
+let clock = Date.now();
+const stamp = () => new Date(++clock).toISOString();
+
 function fakeDb() {
   const tables: Record<string, Row[]> = {
     staff_profiles: [], task_groups: [], checklist_presets: [], task_series: [],
-    tasks: [], task_checklist_items: [], task_events: [], clients: [],
+    tasks: [], task_checklist_items: [], task_events: [], clients: [], push_subscriptions: [],
   };
   const defaults: Record<string, () => Row> = {
-    task_groups: () => ({ id: uid(), parent_id: null, created_at: new Date().toISOString() }),
+    task_groups: () => ({ id: uid(), parent_id: null, created_at: stamp() }),
     checklist_presets: () => ({ id: uid(), created_at: new Date().toISOString() }),
     clients: () => ({}),
+    push_subscriptions: () => ({ created_at: new Date().toISOString() }),
     task_series: () => ({ id: uid(), active: true }),
     tasks: () => ({
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
@@ -75,7 +83,7 @@ function fakeDb() {
         return { data: one ? rows[0] : rows, error: null };
       }
       if (op === "upsert") {
-        for (const p of payload as Row[]) {
+        for (const p of (Array.isArray(payload) ? payload : [payload]) as Row[]) {
           const hit = tables[table].find((r) => r[conflict] === p[conflict]);
           if (hit) Object.assign(hit, p);
           else tables[table].push({ ...defaults[table]?.(), ...p });
@@ -311,9 +319,42 @@ async function main() {
   eq(groupPath(all, company.id), "ROC › Filings › Company", "full path");
   eq([isWithin(all, company.id, roc.id), isWithin(all, roc.id, company.id)], [true, false], "inside a group");
   eq(groupOptions(all).map((o) => o.path), ["ROC", "ROC › Filings", "ROC › Filings › Company", "ROC › Amendments", "ROC › Amendments › Company"], "tree order");
-  await T.checklistAction(cl.db, lead, { action: "rename-group", id: other.id, name: "Changes" });
+  await rejects(T.checklistAction(cl.db, lead, { action: "rename-group", id: other.id, name: "Changes" }), 403, "manager cannot rename");
+  await rejects(T.checklistAction(cl.db, lead, { action: "delete-group", id: other.id }), 403, "manager cannot delete a group");
+  const made = (await T.checklistAction(cl.db, lead, { action: "save-preset", groupId: other.id, name: "New one", items: ["a"] })).presets.find((p) => p.name === "New one")!;
+  await rejects(T.checklistAction(cl.db, lead, { action: "save-preset", id: made.id, groupId: other.id, name: "New one", items: ["b"] }), 403, "manager cannot edit a checklist");
+  await rejects(T.checklistAction(cl.db, lead, { action: "delete-preset", id: made.id }), 403, "manager cannot delete a checklist");
+  await T.checklistAction(cl.db, owner, { action: "save-preset", id: made.id, groupId: other.id, name: "New one", items: ["b"] });
+  await T.checklistAction(cl.db, owner, { action: "delete-preset", id: made.id });
+  await T.checklistAction(cl.db, owner, { action: "rename-group", id: other.id, name: "Changes" });
   eq(groupPath((await T.loadBoard(cl.db, lead)).groups, other.id), "ROC › Changes", "rename");
   await rejects(T.checklistAction(cl.db, junior, { action: "rename-group", id: other.id, name: "x" }), 403, "staff cannot rename");
+
+  // ---------- notifications ----------
+  const k = vapidKeys("test-secret")!;
+  eq(vapidKeys("test-secret"), k, "same secret, same keys");
+  eq([Buffer.from(k.publicKey, "base64url").length, Buffer.from(k.privateKey, "base64url").length, vapidKeys("other")!.publicKey === k.publicKey], [65, 32, false], "key sizes");
+  eq([
+    "https://fcm.googleapis.com/fcm/send/abc", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://web.push.apple.com/abc", "https://wns2-sg2p.notify.windows.com/w/?t=1",
+    "http://fcm.googleapis.com/x", "https://fcm.googleapis.com.evil.test/x", "https://localhost/x", "https://169.254.169.254/", "https://user@fcm.googleapis.com/x", "https://fcm.googleapis.com:8443/x", 5,
+  ].map(isPushEndpoint), [true, true, true, true, false, false, false, false, false, false, false], "only real push services");
+  const browser = createECDH("prime256v1");
+  browser.generateKeys();
+  const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/abc", keys: { p256dh: browser.getPublicKey().toString("base64url"), auth: "0123456789abcdefABCDEF" } };
+  await rejects((async () => subscribe(cl.db, junior, { ...sub, endpoint: "https://evil.test/x" }))(), 400, "unknown address refused");
+  await subscribe(cl.db, junior, sub);
+  await subscribe(cl.db, lead, sub);
+  eq(cl.tables.push_subscriptions.map((r) => r.user_id), [lead.id], "a shared device belongs to whoever signed in last");
+  await unsubscribe(cl.db, junior, sub.endpoint);
+  eq(cl.tables.push_subscriptions.length, 1, "cannot remove another person's device");
+  await unsubscribe(cl.db, lead, sub.endpoint);
+  eq(cl.tables.push_subscriptions.length, 0, "turned off");
+  const note = assignmentPayload({ id: "t1", title: "GSTR-1", due_date: "2027-01-11" }, "Lead");
+  eq([note.body.includes("GSTR-1"), note.url, note.body.includes("Alpha")], [true, "/staff/tasks/t1", false], "message has no client name");
+  cl.tables.clients.push({ client_code: "N1", name: "Nova", constitution: "", joined_year: null });
+  const given = await T.createTask(cl.db, lead, { title: "For junior", clientCode: "N1", assigneeId: junior.id });
+  const mine = (await myAssignments(cl.db, junior)).tasks;
+  eq([mine.some((t) => t.id === given.id && t.clientName === "Nova"), (await myAssignments(cl.db, lead)).tasks.some((t) => t.id === given.id)], [true, false], "pop-up list is your own tasks");
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

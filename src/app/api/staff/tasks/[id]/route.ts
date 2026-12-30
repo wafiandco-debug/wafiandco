@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { notifyAssignee } from "@/lib/push/server";
 import { asStaff } from "@/lib/tasks/route";
 import { deleteTask, getTask, updateTask } from "@/lib/tasks/server";
 
@@ -10,7 +12,11 @@ export async function GET(req: Request, { params }: Params) {
 
 export async function PATCH(req: Request, { params }: Params) {
   const { id } = await params;
-  return asStaff(req, (db, me, body) => updateTask(db, me, id, body));
+  return asStaff(req, async (db, me, body) => {
+    const result = await updateTask(db, me, id, body);
+    if ((body as { action?: string } | null)?.action === "transfer") after(() => notifyAssignee(db, me, id));
+    return result;
+  });
 }
 
 export async function DELETE(req: Request, { params }: Params) {

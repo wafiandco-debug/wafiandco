@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { getStaffContext } from "@/lib/staffAuth";
 import { CARD, initials } from "@/components/staff/ui";
+import NotificationSetting from "@/components/staff/notifications/NotificationSetting";
 import ProfileForm from "@/components/staff/ProfileForm";
 
 export const metadata: Metadata = { title: "Profile" };
@@ -31,6 +32,7 @@ export default async function StaffProfilePage() {
         </p>
         <ProfileForm email={ctx.email} initialPhone={profile.phone ?? ""} />
       </div>
+      <NotificationSetting className="mt-4" />
     </div>
   );
 }

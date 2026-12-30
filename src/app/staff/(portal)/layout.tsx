@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import Notifications from "@/components/staff/notifications/Notifications";
 import StaffHeader from "@/components/staff/StaffHeader";
 import { getStaffContext } from "@/lib/staffAuth";
 import { canManage, isSuper } from "@/lib/tasks/rules";
@@ -14,6 +15,7 @@ export default async function StaffPortalLayout({ children }: { children: ReactN
     <div className="min-h-screen">
       <StaffHeader name={ctx.profile.full_name} showClients={canManage(ctx.role)} showTeam={isSuper(ctx.role)} />
       <main className="mx-auto max-w-6xl px-6 py-10">{children}</main>
+      <Notifications userId={ctx.userId} />
     </div>
   );
 }

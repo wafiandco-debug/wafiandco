@@ -16,6 +16,7 @@ import {
   type Person,
   type TaskDetail,
 } from "@/lib/tasks/rules";
+import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
 
@@ -53,7 +54,11 @@ export default function TaskView({ id }: { id: string }) {
     try {
       const next = await call<Data | { transferred: true }>(url, "PATCH", body);
       if ("transferred" in next) router.push("/staff/tasks");
-      else setData(next);
+      else {
+        // Taking a task over yourself shouldn't pop up as news.
+        if (body.action === "transfer" && body.toId === next.me.id) markSeen(next.me.id, next.task.id);
+        setData(next);
+      }
       setBusy(false);
       return true;
     } catch (err) {

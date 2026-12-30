@@ -1,4 +1,5 @@
 import Link from "next/link";
+import NotificationSetting from "@/components/staff/notifications/NotificationSetting";
 import { getStaffContext } from "@/lib/staffAuth";
 import { CARD, initials } from "@/components/staff/ui";
 
@@ -74,6 +75,7 @@ export default async function StaffDashboardPage() {
             summaries. Files are processed on your computer and are never uploaded.
           </p>
         </Link>
+        <NotificationSetting className="mt-4" />
       </section>
     </div>
   );
