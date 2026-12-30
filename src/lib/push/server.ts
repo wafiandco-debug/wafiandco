@@ -61,9 +61,10 @@ export function unsubscribe(db: SupabaseClient, me: Me, endpoint: unknown) {
 /** Sends to every device of one person, and forgets devices that have gone. */
 export async function sendToUser(db: SupabaseClient, userId: string, payload: Payload) {
   const keys = vapidKeys();
-  if (!keys) return { sent: 0 };
+  if (!keys) return { sent: 0, devices: 0, problem: "no keys" };
   const subs = check(await db.from("push_subscriptions").select("*").eq("user_id", userId)) as Row[];
   let sent = 0;
+  let problem = "";
   await Promise.all(
     subs.map(async (s) => {
       try {
@@ -76,6 +77,7 @@ export async function sendToUser(db: SupabaseClient, userId: string, payload: Pa
         sent++;
       } catch (err) {
         const status = (err as { statusCode?: number }).statusCode;
+        problem = status ? String(status) : (err as Error).message.slice(0, 120);
         // 404 and 410: the browser has dropped this registration.
         if (status === 404 || status === 410) {
           await db.from("push_subscriptions").delete().eq("endpoint", s.endpoint);
@@ -85,7 +87,7 @@ export async function sendToUser(db: SupabaseClient, userId: string, payload: Pa
       }
     })
   );
-  return { sent };
+  return { sent, devices: subs.length, problem };
 }
 
 export function testPush(db: SupabaseClient, me: Me) {

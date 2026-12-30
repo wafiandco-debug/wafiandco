@@ -87,4 +87,10 @@ export async function refresh() {
   await turnOn();
 }
 
-export const sendTest = () => call<{ sent: number }>("/api/staff/push", "POST", { action: "test" });
+/** Says what actually happened to the test, not just that it was asked for. */
+export async function sendTest() {
+  const r = await call<{ sent: number; devices: number; problem: string }>("/api/staff/push", "POST", { action: "test" });
+  if (r.sent) return `Sent to ${r.sent} device${r.sent === 1 ? "" : "s"}. It should appear within a few seconds.`;
+  if (!r.devices) return "No device is registered for your account. Turn notifications off, then on again.";
+  throw new Error(`It couldn't be sent (${r.problem || "unknown reason"}). Turn notifications off, then on again.`);
+}

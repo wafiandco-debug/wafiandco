@@ -25,12 +25,12 @@ export default function NotificationSetting({ className = "" }: { className?: st
     return () => window.removeEventListener(PUSH_CHANGED, load);
   }, []);
 
-  async function run(work: () => Promise<unknown>, done = "") {
+  async function run(work: () => Promise<unknown>) {
     setBusy(true);
     setMessage("");
     try {
-      await work();
-      setMessage(done);
+      const result = await work();
+      setMessage(typeof result === "string" ? result : "");
     } catch (e) {
       setMessage((e as Error).message);
     }
@@ -50,7 +50,7 @@ export default function NotificationSetting({ className = "" }: { className?: st
         )}
         {state === "on" && (
           <>
-            <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => run(sendTest, "Test sent. It should appear in a few seconds.")}>
+            <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => run(sendTest)}>
               Send a test
             </button>
             <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => run(turnOff)}>
@@ -60,6 +60,17 @@ export default function NotificationSetting({ className = "" }: { className?: st
         )}
       </div>
       {message && <p className="mt-2 text-sm text-navy/70">{message}</p>}
+      {state === "on" && (
+        <details className="mt-3 text-sm text-navy/70">
+          <summary className="cursor-pointer font-medium text-navy">Nothing appears?</summary>
+          <ul className="mt-2 list-disc space-y-1 pl-5">
+            <li>Windows: Settings → System → Notifications. Turn on notifications and your browser, and turn off Do not disturb.</li>
+            <li>Android: Settings → Apps → Chrome → Notifications, and turn off Do not disturb.</li>
+            <li>Mac: System Settings → Notifications → your browser, and turn off Focus.</li>
+            <li>On a computer, the browser must be running.</li>
+          </ul>
+        </details>
+      )}
     </section>
   );
 }
