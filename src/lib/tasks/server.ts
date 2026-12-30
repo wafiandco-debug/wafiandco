@@ -188,55 +188,55 @@ export async function generateMonthly(db: SupabaseClient, today = todayIST()) {
 const LIST_COLUMNS = "*, task_checklist_items(done)";
 const FULL_COLUMNS = "*, task_checklist_items(*), task_events(*)";
 
+async function recentTransfers(db: SupabaseClient): Promise<Board["transfers"]> {
+  const since = new Date(Date.now() - 7 * 86400000).toISOString();
+  const events = check(
+    await db
+      .from("task_events")
+      .select("*")
+      .eq("kind", "transferred")
+      .gte("created_at", since)
+      .order("id", { ascending: false })
+      .range(0, 9)
+  ) as Row[];
+  if (!events.length) return [];
+  const titles = check(
+    await db.from("tasks").select("id, title, client_name").in("id", events.map((e) => e.task_id))
+  ) as Row[];
+  const byId = new Map(titles.map((t) => [t.id, [t.title, t.client_name].filter(Boolean).join(" · ")]));
+  return events.map((e) => ({
+    taskId: e.task_id,
+    title: byId.get(e.task_id) ?? "Task",
+    who: e.actor_name,
+    detail: e.detail,
+    at: e.created_at,
+  }));
+}
+
 export async function loadBoard(db: SupabaseClient, me: Me): Promise<Board> {
+  // Runs first, so this month's repeating tasks appear in the lists below.
   await generateMonthly(db);
   const mine = !canManage(me.role);
 
-  const open = await readAll((from, to) => {
-    let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "open");
-    if (mine) q = q.eq("assignee_id", me.id);
-    return q.order("due_date").order("id").range(from, to);
-  });
-  let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "completed");
-  if (mine) q = q.eq("assignee_id", me.id);
-  const completed = check(await q.order("completed_at", { ascending: false }).range(0, 99)) as Row[];
+  // Everything else is read at the same time, not one after another.
+  const [open, completed, transfers, people, groups, presets] = await Promise.all([
+    readAll((from, to) => {
+      let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "open");
+      if (mine) q = q.eq("assignee_id", me.id);
+      return q.order("due_date").order("id").range(from, to);
+    }),
+    (async () => {
+      let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "completed");
+      if (mine) q = q.eq("assignee_id", me.id);
+      return check(await q.order("completed_at", { ascending: false }).range(0, 99)) as Row[];
+    })(),
+    mine ? Promise.resolve([] as Board["transfers"]) : recentTransfers(db),
+    loadPeople(db),
+    loadGroups(db),
+    mine ? Promise.resolve([] as Board["presets"]) : loadPresets(db),
+  ]);
 
-  let transfers: Board["transfers"] = [];
-  if (!mine) {
-    const since = new Date(Date.now() - 7 * 86400000).toISOString();
-    const events = check(
-      await db
-        .from("task_events")
-        .select("*")
-        .eq("kind", "transferred")
-        .gte("created_at", since)
-        .order("id", { ascending: false })
-        .range(0, 9)
-    ) as Row[];
-    if (events.length) {
-      const titles = check(
-        await db.from("tasks").select("id, title, client_name").in("id", events.map((e) => e.task_id))
-      ) as Row[];
-      const byId = new Map(titles.map((t) => [t.id, [t.title, t.client_name].filter(Boolean).join(" · ")]));
-      transfers = events.map((e) => ({
-        taskId: e.task_id,
-        title: byId.get(e.task_id) ?? "Task",
-        who: e.actor_name,
-        detail: e.detail,
-        at: e.created_at,
-      }));
-    }
-  }
-
-  return {
-    me,
-    today: todayIST(),
-    tasks: [...open, ...completed].map(summary),
-    people: await loadPeople(db),
-    groups: await loadGroups(db),
-    presets: mine ? [] : await loadPresets(db),
-    transfers,
-  };
+  return { me, today: todayIST(), tasks: [...open, ...completed].map(summary), people, groups, presets, transfers };
 }
 
 // Loads a task the person is allowed to open. Someone else's task looks the
@@ -250,12 +250,16 @@ async function findTask(db: SupabaseClient, me: Me, id: string): Promise<Row> {
 
 export async function getTask(db: SupabaseClient, me: Me, id: string) {
   const t = await findTask(db, me, id);
-  let repeating = false;
-  if (t.series_id) {
-    const s = check(await db.from("task_series").select("active").eq("id", t.series_id).maybeSingle()) as Row;
-    repeating = Boolean(s?.active);
-  }
-  return { me, task: detail(t, repeating), people: await loadPeople(db), groups: await loadGroups(db) };
+  const [repeating, people, groups] = await Promise.all([
+    (async () => {
+      if (!t.series_id) return false;
+      const series = check(await db.from("task_series").select("active").eq("id", t.series_id).maybeSingle()) as Row;
+      return Boolean(series?.active);
+    })(),
+    loadPeople(db),
+    loadGroups(db),
+  ]);
+  return { me, task: detail(t, repeating), people, groups };
 }
 
 async function activePerson(db: SupabaseClient, id: unknown): Promise<Person> {
