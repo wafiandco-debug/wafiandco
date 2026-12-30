@@ -338,7 +338,7 @@ function EditForm({
         Task title
         <input required maxLength={200} {...bind("title")} />
       </label>
-      <ClientPicker value={client} onChange={setClient} />
+      <ClientPicker value={client} onChange={setClient} keep={task.clientName} />
       <label className="text-sm font-medium text-navy">
         Group
         <select {...bind("groupId")}>

@@ -275,9 +275,10 @@ async function groupOrNull(db: SupabaseClient, id: unknown): Promise<string | nu
   return group.id;
 }
 
-async function clientFields(db: SupabaseClient, code: unknown, typed: unknown) {
+// Every task belongs to a client from the list, which supplies the name.
+async function clientFields(db: SupabaseClient, code: unknown) {
   const wanted = cleanText(code, 30);
-  if (!wanted) return { client_name: cleanText(typed, 200) };
+  if (!wanted) throw new TaskError(400, "Choose a client from the list.");
   const c = check(await db.from("clients").select("*").eq("client_code", wanted).maybeSingle()) as Row;
   if (!c) throw new TaskError(400, "That client is no longer in the client list.");
   return { client_name: c.name as string, client_code: c.client_code as string };
@@ -295,7 +296,7 @@ export async function createTask(db: SupabaseClient, me: Me, body: Row) {
   const assignee = await activePerson(db, body?.assigneeId);
   const shared = {
     title,
-    ...(await clientFields(db, body?.clientCode, body?.clientName)),
+    ...(await clientFields(db, body?.clientCode)),
     notes: cleanNotes(body?.notes),
     group_id: await groupOrNull(db, body?.groupId),
     preset_name: cleanText(body?.presetName, 100),
@@ -423,7 +424,9 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
           title,
           // The link column is only there once the client list has been set up.
           ...("client_code" in t ? { client_code: null } : {}),
-          ...(await clientFields(db, body?.clientCode, body?.clientName)),
+          ...(!body?.clientCode && t.client_name && cleanText(body?.clientName, 200) === t.client_name
+            ? { client_name: t.client_name }
+            : await clientFields(db, body?.clientCode)),
           notes: cleanNotes(body?.notes),
           group_id: await groupOrNull(db, body?.groupId),
           due_date: dueDate,

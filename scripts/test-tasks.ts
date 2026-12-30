@@ -173,7 +173,8 @@ async function main() {
   eq(presets[0].items, ["Collect sales data", "File return"], "blank items dropped");
 
   // ---------- create ----------
-  const base = { title: "GSTR-1", clientName: "ABC Traders", groupId: g.id, presetName: "GSTR-1", items: presets[0].items, assigneeId: asha.id };
+  tables.clients.push({ client_code: "ABC", name: "ABC Traders", constitution: "", joined_year: null });
+  const base = { title: "GSTR-1", clientCode: "ABC", groupId: g.id, presetName: "GSTR-1", items: presets[0].items, assigneeId: asha.id };
   await rejects(T.createTask(db, asha, base), 403, "staff cannot create");
   await rejects(T.createTask(db, mgr, { ...base, title: " " }), 400, "title required");
   await rejects(T.createTask(db, mgr, { ...base, assigneeId: uid() }), 400, "assignee must exist");
@@ -278,6 +279,7 @@ async function main() {
   const linked = await T.createTask(cl.db, lead, { title: "t", clientCode: "A1", clientName: "typed", assigneeId: junior.id, dueDate: "2027-01-10", monthly: true });
   eq([cl.tables.tasks[0].client_name, cl.tables.tasks[0].client_code], ["Alpha Traders", "A1"], "picked client supplies the name");
   await rejects(T.createTask(cl.db, lead, { title: "t", clientCode: "NOPE", assigneeId: junior.id }), 400, "unknown client refused");
+  await rejects(T.createTask(cl.db, lead, { title: "t", clientName: "Typed only", assigneeId: junior.id }), 400, "client compulsory");
   eq(await C.importClients(cl.db, lead, { clients: [{ code: "A1", name: "Alpha Trading Co", constitution: "", joinedYear: null }, { code: "Z9", name: "Zed" }] }), { added: 1, updated: 1 }, "re-upload updates by ID");
   const a1 = cl.tables.clients.find((c) => c.client_code === "A1")!;
   eq([a1.name, a1.constitution, a1.joined_year], ["Alpha Trading Co", "Partnership Firm", 2019], "blank cells keep old values");
@@ -288,8 +290,10 @@ async function main() {
   const page3 = await C.searchClients(cl.db, lead, "bulk", 2);
   eq([page1.total, page1.clients.length, page3.clients.length], [120, 50, 20], "paged search");
   eq((await C.searchClients(cl.db, lead, "z9", 0)).clients.map((c) => c.name), ["Zed"], "search by ID");
-  await T.updateTask(cl.db, lead, linked.id, { action: "edit", title: "t", clientName: "Walk in", clientCode: null, dueDate: "2027-01-10" });
-  eq([cl.tables.tasks[0].client_name, cl.tables.tasks[0].client_code], ["Walk in", null], "a typed name removes the link");
+  await rejects(T.updateTask(cl.db, lead, linked.id, { action: "edit", title: "t", clientName: "Walk in", clientCode: null, dueDate: "2027-01-10" }), 400, "cannot change to a typed name");
+  await rejects(T.updateTask(cl.db, lead, linked.id, { action: "edit", title: "t", clientName: "", clientCode: null }), 400, "cannot clear the client");
+  await T.updateTask(cl.db, lead, linked.id, { action: "edit", title: "t", clientName: "Alpha Again", clientCode: null, dueDate: "2027-01-10" });
+  eq(cl.tables.tasks[0].client_name, "Alpha Again", "a name already on the task may stay");
   await rejects((async () => C.deleteClient(cl.db, lead, { code: "A1" }))(), 403, "manager cannot delete a client");
   await C.deleteClient(cl.db, owner, { code: "Z9" });
   eq((await C.allClients(cl.db, lead)).clients.length, 121, "export has everyone");
