@@ -2,8 +2,9 @@
 
 import { useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { ROLE_LABELS, type Board } from "@/lib/tasks/rules";
+import { ROLE_LABELS, groupOptions, groupPath, isWithin, type Board } from "@/lib/tasks/rules";
 import { call } from "./api";
+import ClientPicker, { type ClientChoice } from "./ClientPicker";
 import ItemsEditor from "./ItemsEditor";
 
 // New task. Picking a checklist copies its items in, so they can be changed
@@ -18,7 +19,7 @@ export default function TaskForm({
   onCancel: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const [clientName, setClientName] = useState("");
+  const [client, setClient] = useState<ClientChoice>({ code: null, name: "" });
   const [groupId, setGroupId] = useState("");
   const [presetId, setPresetId] = useState("");
   const [items, setItems] = useState<string[]>([]);
@@ -29,13 +30,21 @@ export default function TaskForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  const presets = board.presets.filter((p) => p.groupId === groupId);
+  // Checklists of the chosen group and everything inside it.
+  const presets = board.presets.filter((p) => groupId && isWithin(board.groups, p.groupId, groupId));
+  const chosen = board.presets.find((p) => p.id === presetId);
+  // Shows where inside the chosen group each checklist sits.
+  const label = (p: (typeof presets)[number]) => {
+    const inner = groupPath(board.groups, p.groupId).slice(groupPath(board.groups, groupId).length).replace(/^ › /, "");
+    return inner ? `${inner} › ${p.name}` : p.name;
+  };
 
   function choosePreset(id: string) {
     setPresetId(id);
     const preset = board.presets.find((p) => p.id === id);
     setItems(preset ? [...preset.items] : []);
-    if (preset && !title) setTitle(preset.name);
+    // Fills the title, unless the person has typed their own.
+    if (!title || title === chosen?.name) setTitle(preset?.name ?? "");
   }
 
   async function submit(e: FormEvent) {
@@ -45,9 +54,10 @@ export default function TaskForm({
     try {
       await call("/api/staff/tasks", "POST", {
         title,
-        clientName,
-        groupId,
-        presetName: board.presets.find((p) => p.id === presetId)?.name ?? "",
+        clientCode: client.code,
+        clientName: client.name,
+        groupId: chosen?.groupId ?? groupId,
+        presetName: chosen?.name ?? "",
         items,
         assigneeId,
         dueDate,
@@ -75,9 +85,9 @@ export default function TaskForm({
           className={INPUT}
         >
           <option value="">No group</option>
-          {board.groups.map((g) => (
+          {groupOptions(board.groups).map((g) => (
             <option key={g.id} value={g.id}>
-              {g.name}
+              {g.path}
             </option>
           ))}
         </select>
@@ -88,7 +98,7 @@ export default function TaskForm({
           <option value="">{groupId && !presets.length ? "No checklist in this group yet" : "No preset"}</option>
           {presets.map((p) => (
             <option key={p.id} value={p.id}>
-              {p.name}
+              {label(p)}
             </option>
           ))}
         </select>
@@ -97,10 +107,7 @@ export default function TaskForm({
         Task title
         <input required maxLength={200} value={title} onChange={(e) => setTitle(e.target.value)} className={INPUT} />
       </label>
-      <label className="text-sm font-medium text-navy">
-        Client (optional)
-        <input maxLength={200} value={clientName} onChange={(e) => setClientName(e.target.value)} className={INPUT} />
-      </label>
+      <ClientPicker value={client} onChange={setClient} />
       <label className="text-sm font-medium text-navy">
         Assign to
         <select required value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)} className={INPUT}>

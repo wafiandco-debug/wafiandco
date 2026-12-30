@@ -94,4 +94,4 @@ revoke all on public.task_groups, public.checklist_presets, public.task_series,
 
 insert into public.task_groups (name)
 values ('GST'), ('Income Tax'), ('Audit'), ('ROC'), ('Accounting'), ('Startup Services')
-on conflict (name) do nothing;
+on conflict do nothing;

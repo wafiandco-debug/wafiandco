@@ -9,6 +9,9 @@ import {
   canManage,
   formatDate,
   formatDateTime,
+  groupOptions,
+  groupPath,
+  isWithin,
   todayIST,
   type Board,
   type ExportRow,
@@ -41,6 +44,13 @@ export default function TaskBoard() {
     load();
   }, [load]);
 
+  // The Clients page links here with a name already in the search box.
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search).get("q");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (q) setSearch(q);
+  }, []);
+
   if (!board) {
     return (
       <div>
@@ -52,13 +62,12 @@ export default function TaskBoard() {
 
   const manager = canManage(board.me.role);
   const names = new Map(board.people.map((p) => [p.id, p.name + (p.active ? "" : " (deactivated)")]));
-  const groups = new Map(board.groups.map((g) => [g.id, g.name]));
   const needle = search.trim().toLowerCase();
   const shown = board.tasks.filter(
     (t) =>
       t.status === view &&
       (!personId || (personId === "none" ? !t.assigneeId : t.assigneeId === personId)) &&
-      (!groupId || t.groupId === groupId) &&
+      (!groupId || isWithin(board.groups, t.groupId, groupId)) &&
       (!needle || `${t.title} ${t.clientName}`.toLowerCase().includes(needle))
   );
   const openCount = board.tasks.filter((t) => t.status === "open").length;
@@ -105,7 +114,7 @@ export default function TaskBoard() {
         <span className="min-w-0">
           <span className="block break-words font-medium text-navy">{t.title}</span>
           <span className="block break-words text-sm text-navy/60">
-            {[t.clientName, t.groupId ? groups.get(t.groupId) : "", manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : ""]
+            {[t.clientName, groupPath(board.groups, t.groupId), manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : ""]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -214,9 +223,9 @@ export default function TaskBoard() {
         )}
         <select aria-label="Filter by group" value={groupId} onChange={(e) => setGroupId(e.target.value)} className={`${INPUT} !mt-0 !w-full !py-2 text-sm sm:!w-44`}>
           <option value="">All groups</option>
-          {board.groups.map((g) => (
+          {groupOptions(board.groups).map((g) => (
             <option key={g.id} value={g.id}>
-              {g.name}
+              {g.path}
             </option>
           ))}
         </select>

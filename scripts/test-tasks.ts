@@ -1,7 +1,9 @@
 // Tests for the task rules, permissions and monthly repeat. Runs against a
 // small in-memory stand-in for the database, so it needs no Supabase.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { bucketOf, dueDateFor, isDate, periodsAfter, todayIST, type Me, type TaskDetail } from "../src/lib/tasks/rules";
+import { cleanClient, normaliseConstitution, parseClientSheets, parseYear } from "../src/lib/tasks/clientRules";
+import * as C from "../src/lib/tasks/clients";
+import { groupOptions, groupPath, isWithin, bucketOf, dueDateFor, isDate, periodsAfter, todayIST, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -30,32 +32,36 @@ const uid = () => `00000000-0000-4000-8000-${String(++seq).padStart(12, "0")}`;
 function fakeDb() {
   const tables: Record<string, Row[]> = {
     staff_profiles: [], task_groups: [], checklist_presets: [], task_series: [],
-    tasks: [], task_checklist_items: [], task_events: [],
+    tasks: [], task_checklist_items: [], task_events: [], clients: [],
   };
   const defaults: Record<string, () => Row> = {
-    task_groups: () => ({ id: uid() }),
-    checklist_presets: () => ({ id: uid() }),
+    task_groups: () => ({ id: uid(), parent_id: null, created_at: new Date().toISOString() }),
+    checklist_presets: () => ({ id: uid(), created_at: new Date().toISOString() }),
+    clients: () => ({}),
     task_series: () => ({ id: uid(), active: true }),
     tasks: () => ({
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
-      completed_by_name: null, series_id: null, period: null, created_at: new Date().toISOString(),
+      completed_by_name: null, client_code: null, series_id: null, period: null, created_at: new Date().toISOString(),
     }),
     task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null }),
     task_events: () => ({ id: ++seq, created_at: new Date().toISOString() }),
   };
   const unique: Record<string, string[]> = {
-    tasks: ["series_id", "period"], task_groups: ["name"], checklist_presets: ["group_id", "name"],
+    tasks: ["series_id", "period"], task_groups: ["parent_id", "name"], checklist_presets: ["group_id", "name"], clients: ["client_code"],
   };
   const clashes = (table: string, row: Row, self?: Row) => {
     const cols = unique[table];
-    if (!cols || cols.some((c) => row[c] === null || row[c] === undefined)) return false;
+    // Top-level groups have no parent but still need distinct names.
+    if (!cols || cols.some((c) => c !== "parent_id" && (row[c] === null || row[c] === undefined))) return false;
     return tables[table].some((r) => r !== self && cols.every((c) => r[c] === row[c]));
   };
 
   function from(table: string) {
     const filters: ((r: Row) => boolean)[] = [];
     const orders: [string, boolean][] = [];
-    let op: "select" | "insert" | "update" | "delete" = "select";
+    let op: "select" | "insert" | "update" | "delete" | "upsert" = "select";
+    let conflict = "";
+    let counting = false;
     let payload: any;
     let columns = "*";
     let slice: [number, number] | null = null;
@@ -67,6 +73,14 @@ function fakeDb() {
         if (rows.some((r) => clashes(table, r))) return { data: null, error: { code: "23505", message: "duplicate" } };
         tables[table].push(...rows);
         return { data: one ? rows[0] : rows, error: null };
+      }
+      if (op === "upsert") {
+        for (const p of payload as Row[]) {
+          const hit = tables[table].find((r) => r[conflict] === p[conflict]);
+          if (hit) Object.assign(hit, p);
+          else tables[table].push({ ...defaults[table]?.(), ...p });
+        }
+        return { data: null, error: null };
       }
       let rows = tables[table].filter((r) => filters.every((f) => f(r)));
       if (op === "update") {
@@ -88,6 +102,7 @@ function fakeDb() {
       for (const [col, asc] of [...orders].reverse()) {
         rows = [...rows].sort((a, b) => (a[col] === b[col] ? 0 : (a[col] ?? "~") > (b[col] ?? "~") === asc ? 1 : -1));
       }
+      const count = counting ? rows.length : null;
       if (slice) rows = rows.slice(slice[0], slice[1] + 1);
       const out = rows.map((r) => {
         const copy = structuredClone(r);
@@ -96,11 +111,17 @@ function fakeDb() {
         }
         return copy;
       });
-      return { data: one ? (out[0] ?? null) : out, error: null };
+      return { data: one ? (out[0] ?? null) : out, error: null, count };
     };
 
     const q: any = {
-      select: (c = "*") => ((columns = c), q),
+      select: (c = "*", o?: { count?: string }) => ((columns = c), (counting = Boolean(o?.count)), q),
+      upsert: (p: unknown, o: { onConflict: string }) => ((op = "upsert"), (payload = p), (conflict = o.onConflict), q),
+      or: (expr: string) => {
+        const parts = expr.split(",").map((x) => x.split(".ilike."));
+        filters.push((r) => parts.map(([c, v]) => String(r[c]).toLowerCase().includes(v.replace(/%/g, "").toLowerCase())).some(Boolean));
+        return q;
+      },
       insert: (p: unknown) => ((op = "insert"), (payload = p), q),
       update: (p: unknown) => ((op = "update"), (payload = p), q),
       delete: () => ((op = "delete"), q),
@@ -230,6 +251,65 @@ async function main() {
   // ---------- export ----------
   eq((await T.exportTasks(db, asha)).length, tables.tasks.filter((t) => t.assignee_id === asha.id).length, "staff export only their own");
   eq((await T.exportTasks(db, boss)).length, 4, "super admin exports everything");
+
+  // ---------- client rules ----------
+  eq(["Pvt Ltd", "PRIVATE LIMITED", "llp", "Prop.", "Partnership", "Opc", "Ltd", "Co-operative"].map(normaliseConstitution),
+    ["Private Limited Company", "Private Limited Company", "LLP", "Proprietorship", "Partnership Firm", "One Person Company", "Ltd", "Co-operative"], "constitution spellings");
+  eq([parseYear("2019-20"), parseYear(2021), parseYear(new Date("2018-04-01T00:00:00Z")), parseYear(""), Number.isNaN(parseYear("old")), Number.isNaN(parseYear(1800))], [2019, 2021, 2018, null, true, true], "joining year");
+  eq("error" in cleanClient({ code: "", name: "x" }), true, "ID required");
+  eq("error" in cleanClient({ code: "1", name: " " }), true, "name required");
+  const parsed = parseClientSheets([{ rows: [["Client list"], [], ["Client ID", "Client Name", "Constitution", "Year of Joining"], [101, "Alpha", "Pvt Ltd", 2019], ["102", "Beta", "", ""], ["101", "Again", "", ""], ["103", "", "", ""], ["104", "Gamma", "LLP", "soon"], [null, null, null, null]] }]);
+  eq(parsed.clients.map((c) => [c.code, c.name, c.constitution, c.joinedYear]), [["101", "Alpha", "Private Limited Company", 2019], ["102", "Beta", "", null]], "sheet rows read");
+  eq(parsed.problems.map((p) => p.row), [6, 7, 8], "problem rows named");
+  eq(parseClientSheets([{ rows: [["a", "b"]] }]).noHeader, true, "missing headings noticed");
+
+  // ---------- client list ----------
+  const cl = fakeDb();
+  const owner = person(cl.tables, "Owner", "super_admin");
+  const lead = person(cl.tables, "Lead", "manager");
+  const junior = person(cl.tables, "Junior", "staff");
+  await rejects((async () => C.saveClient(cl.db, junior, { code: "1", name: "x" }))(), 403, "staff cannot add clients");
+  await rejects((async () => C.searchClients(cl.db, junior, "", 0))(), 403, "staff cannot read the list");
+  await C.saveClient(cl.db, lead, { code: "A1", name: "Alpha Traders", constitution: "firm", joinedYear: "2019" });
+  await rejects(C.saveClient(cl.db, lead, { code: "A1", name: "Other" }), 409, "duplicate Client ID");
+  await rejects(C.saveClient(cl.db, lead, { code: "A2", name: "" }), 400, "name needed");
+  const many = Array.from({ length: 120 }, (_, i) => ({ code: `B${i}`, name: `Bulk ${String(i).padStart(3, "0")}`, constitution: "LLP", joinedYear: 2020 }));
+  eq(await C.importClients(cl.db, lead, { clients: many }), { added: 120, updated: 0 }, "bulk add");
+  const linked = await T.createTask(cl.db, lead, { title: "t", clientCode: "A1", clientName: "typed", assigneeId: junior.id, dueDate: "2027-01-10", monthly: true });
+  eq([cl.tables.tasks[0].client_name, cl.tables.tasks[0].client_code], ["Alpha Traders", "A1"], "picked client supplies the name");
+  await rejects(T.createTask(cl.db, lead, { title: "t", clientCode: "NOPE", assigneeId: junior.id }), 400, "unknown client refused");
+  eq(await C.importClients(cl.db, lead, { clients: [{ code: "A1", name: "Alpha Trading Co", constitution: "", joinedYear: null }, { code: "Z9", name: "Zed" }] }), { added: 1, updated: 1 }, "re-upload updates by ID");
+  const a1 = cl.tables.clients.find((c) => c.client_code === "A1")!;
+  eq([a1.name, a1.constitution, a1.joined_year], ["Alpha Trading Co", "Partnership Firm", 2019], "blank cells keep old values");
+  eq([cl.tables.tasks[0].client_name, cl.tables.task_series[0].client_name], ["Alpha Trading Co", "Alpha Trading Co"], "rename reaches tasks and future months");
+  await C.saveClient(cl.db, lead, { mode: "update", code: "A1", name: "Alpha Again", constitution: "LLP", joinedYear: 2019 });
+  eq(cl.tables.tasks[0].client_name, "Alpha Again", "editing one client renames too");
+  const page1 = await C.searchClients(cl.db, lead, "bulk", 0);
+  const page3 = await C.searchClients(cl.db, lead, "bulk", 2);
+  eq([page1.total, page1.clients.length, page3.clients.length], [120, 50, 20], "paged search");
+  eq((await C.searchClients(cl.db, lead, "z9", 0)).clients.map((c) => c.name), ["Zed"], "search by ID");
+  await T.updateTask(cl.db, lead, linked.id, { action: "edit", title: "t", clientName: "Walk in", clientCode: null, dueDate: "2027-01-10" });
+  eq([cl.tables.tasks[0].client_name, cl.tables.tasks[0].client_code], ["Walk in", null], "a typed name removes the link");
+  await rejects((async () => C.deleteClient(cl.db, lead, { code: "A1" }))(), 403, "manager cannot delete a client");
+  await C.deleteClient(cl.db, owner, { code: "Z9" });
+  eq((await C.allClients(cl.db, lead)).clients.length, 121, "export has everyone");
+
+  // ---------- sub-groups ----------
+  const add = async (name: string, parentId?: string) => (await T.checklistAction(cl.db, lead, { action: "add-group", name, parentId })).groups.find((x) => x.name === name && x.parentId === (parentId ?? null))!;
+  const roc = await add("ROC");
+  const filings = await add("Filings", roc.id);
+  const company = await add("Company", filings.id);
+  await rejects(T.checklistAction(cl.db, lead, { action: "add-group", name: "Deeper", parentId: company.id }), 400, "three levels at most");
+  await rejects(T.checklistAction(cl.db, lead, { action: "add-group", name: "Filings", parentId: roc.id }), 409, "same name beside itself");
+  const other = await add("Amendments", roc.id);
+  eq((await add("Company", other.id)).name, "Company", "same name under another parent is fine");
+  const all = (await T.loadBoard(cl.db, lead)).groups;
+  eq(groupPath(all, company.id), "ROC › Filings › Company", "full path");
+  eq([isWithin(all, company.id, roc.id), isWithin(all, roc.id, company.id)], [true, false], "inside a group");
+  eq(groupOptions(all).map((o) => o.path), ["ROC", "ROC › Filings", "ROC › Filings › Company", "ROC › Amendments", "ROC › Amendments › Company"], "tree order");
+  await T.checklistAction(cl.db, lead, { action: "rename-group", id: other.id, name: "Changes" });
+  eq(groupPath((await T.loadBoard(cl.db, lead)).groups, other.id), "ROC › Changes", "rename");
+  await rejects(T.checklistAction(cl.db, junior, { action: "rename-group", id: other.id, name: "x" }), 403, "staff cannot rename");
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

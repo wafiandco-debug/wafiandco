@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  MAX_DEPTH,
   MAX_ITEMS,
   canManage,
   canWorkOn,
@@ -8,6 +9,8 @@ import {
   cleanText,
   dueDateFor,
   formatDate,
+  groupChain,
+  groupPath,
   isDate,
   isSuper,
   isUuid,
@@ -46,7 +49,7 @@ type DbError = { code?: string; message: string } | null;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = any;
 
-function check(res: { data: any; error: DbError }, duplicate = "That name already exists."): any {
+export function check(res: { data: any; error: DbError }, duplicate = "That name already exists."): any {
   const code = res.error?.code;
   if (!res.error) return res.data;
   if (code === "42P01" || code === "42703" || code === "PGRST204" || code === "PGRST205") {
@@ -58,7 +61,7 @@ function check(res: { data: any; error: DbError }, duplicate = "That name alread
 }
 
 // Supabase returns at most 1000 rows a request, so long lists are read in pages.
-async function readAll(page: (from: number, to: number) => PromiseLike<{ data: any; error: DbError }>): Promise<Row[]> {
+export async function readAll(page: (from: number, to: number) => PromiseLike<{ data: any; error: DbError }>): Promise<Row[]> {
   const out: Row[] = [];
   for (let from = 0; ; from += 1000) {
     const rows = check(await page(from, from + 999)) as Row[];
@@ -67,7 +70,7 @@ async function readAll(page: (from: number, to: number) => PromiseLike<{ data: a
   }
 }
 
-function requireManager(me: Me) {
+export function requireManager(me: Me) {
   if (!canManage(me.role)) throw new TaskError(403, "Only a Super Admin or Manager can do that.");
 }
 
@@ -83,12 +86,13 @@ async function loadPeople(db: SupabaseClient): Promise<Person[]> {
 }
 
 async function loadGroups(db: SupabaseClient): Promise<Group[]> {
-  const rows = check(await db.from("task_groups").select("*").order("name")) as Row[];
-  return rows.map((g) => ({ id: g.id, name: g.name }));
+  // "*" and these sort columns exist both before and after sub-groups are added.
+  const rows = check(await db.from("task_groups").select("*").order("created_at").order("name")) as Row[];
+  return rows.map((g) => ({ id: g.id, name: g.name, parentId: g.parent_id ?? null }));
 }
 
 async function loadPresets(db: SupabaseClient): Promise<Preset[]> {
-  const rows = check(await db.from("checklist_presets").select("*").order("name")) as Row[];
+  const rows = check(await db.from("checklist_presets").select("*").order("created_at").order("name")) as Row[];
   return rows.map((p) => ({ id: p.id, groupId: p.group_id, name: p.name, items: cleanItems(p.items) }));
 }
 
@@ -98,6 +102,7 @@ function summary(t: Row): TaskSummary {
     id: t.id,
     title: t.title,
     clientName: t.client_name,
+    clientCode: t.client_code ?? null,
     groupId: t.group_id,
     assigneeId: t.assignee_id,
     dueDate: t.due_date,
@@ -162,6 +167,7 @@ export async function generateMonthly(db: SupabaseClient, today = todayIST()) {
         {
           title: s.title,
           client_name: s.client_name,
+          ...(s.client_code ? { client_code: s.client_code } : {}),
           notes: s.notes,
           group_id: s.group_id,
           preset_name: s.preset_name,
@@ -265,6 +271,14 @@ async function groupOrNull(db: SupabaseClient, id: unknown): Promise<string | nu
   return group.id;
 }
 
+async function clientFields(db: SupabaseClient, code: unknown, typed: unknown) {
+  const wanted = cleanText(code, 30);
+  if (!wanted) return { client_name: cleanText(typed, 200) };
+  const c = check(await db.from("clients").select("*").eq("client_code", wanted).maybeSingle()) as Row;
+  if (!c) throw new TaskError(400, "That client is no longer in the client list.");
+  return { client_name: c.name as string, client_code: c.client_code as string };
+}
+
 export async function createTask(db: SupabaseClient, me: Me, body: Row) {
   requireManager(me);
   const title = cleanText(body?.title, 200);
@@ -277,7 +291,7 @@ export async function createTask(db: SupabaseClient, me: Me, body: Row) {
   const assignee = await activePerson(db, body?.assigneeId);
   const shared = {
     title,
-    client_name: cleanText(body?.clientName, 200),
+    ...(await clientFields(db, body?.clientCode, body?.clientName)),
     notes: cleanNotes(body?.notes),
     group_id: await groupOrNull(db, body?.groupId),
     preset_name: cleanText(body?.presetName, 100),
@@ -403,7 +417,9 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
         .from("tasks")
         .update({
           title,
-          client_name: cleanText(body?.clientName, 200),
+          // The link column is only there once the client list has been set up.
+          ...("client_code" in t ? { client_code: null } : {}),
+          ...(await clientFields(db, body?.clientCode, body?.clientName)),
           notes: cleanNotes(body?.notes),
           group_id: await groupOrNull(db, body?.groupId),
           due_date: dueDate,
@@ -429,10 +445,24 @@ export async function checklistAction(db: SupabaseClient, me: Me, body: Row) {
   requireManager(me);
   const action = cleanText(body?.action, 30);
 
+  const sameName = "There is already a group with that name here.";
   if (action === "add-group") {
     const name = cleanText(body?.name, 60);
     if (!name) throw new TaskError(400, "Enter the group name.");
-    check(await db.from("task_groups").insert({ name }), "A group with that name already exists.");
+    const parentId = await groupOrNull(db, body?.parentId);
+    if (parentId && groupChain(await loadGroups(db), parentId).length >= MAX_DEPTH) {
+      throw new TaskError(400, `Groups can go ${MAX_DEPTH} levels deep.`);
+    }
+    const added = await db.from("task_groups").insert({ name, ...(parentId ? { parent_id: parentId } : {}) });
+    // The parent column arrives with the second script.
+    if (parentId && added.error?.code === "PGRST204") {
+      throw new TaskError(503, "Sub-groups aren't set up yet. Run supabase/task-manager-2.sql in the Supabase SQL Editor.");
+    }
+    check(added, sameName);
+  } else if (action === "rename-group") {
+    const name = cleanText(body?.name, 60);
+    if (!name || !isUuid(body?.id)) throw new TaskError(400, "Enter the group name.");
+    check(await db.from("task_groups").update({ name }).eq("id", body.id), sameName);
   } else if (action === "delete-group") {
     if (!isUuid(body?.id)) throw new TaskError(400, "Choose a group.");
     check(await db.from("task_groups").delete().eq("id", body.id));
@@ -468,10 +498,10 @@ export async function exportTasks(db: SupabaseClient, me: Me): Promise<ExportRow
     return q.order("created_at").order("id").range(from, to);
   });
   const people = new Map((await loadPeople(db)).map((p) => [p.id, p.name]));
-  const groups = new Map((await loadGroups(db)).map((g) => [g.id, g.name]));
+  const groups = await loadGroups(db);
   return rows.map((t) => ({
     ...detail(t, false),
-    groupName: groups.get(t.group_id) ?? "",
+    groupName: groupPath(groups, t.group_id),
     assigneeName: people.get(t.assignee_id) ?? "Unassigned",
   }));
 }

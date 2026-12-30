@@ -8,6 +8,8 @@ import {
   canManage,
   formatDate,
   formatDateTime,
+  groupOptions,
+  groupPath,
   isSuper,
   type Group,
   type Me,
@@ -15,6 +17,7 @@ import {
   type TaskDetail,
 } from "@/lib/tasks/rules";
 import { call } from "./api";
+import ClientPicker, { type ClientChoice } from "./ClientPicker";
 
 type Data = { me: Me; task: TaskDetail; people: Person[]; groups: Group[] };
 
@@ -94,7 +97,7 @@ export default function TaskView({ id }: { id: string }) {
   const open = task.status === "open";
   const left = task.total - task.done;
   const holder = people.find((p) => p.id === task.assigneeId)?.name ?? "Unassigned";
-  const group = groups.find((g) => g.id === task.groupId)?.name;
+  const group = groupPath(groups, task.groupId);
 
   return (
     <div>
@@ -308,15 +311,15 @@ function EditForm({
   task: TaskDetail;
   groups: Group[];
   busy: boolean;
-  onSave: (values: Record<string, string>) => void;
+  onSave: (values: Record<string, string | null>) => void;
 }) {
   const [values, setValues] = useState({
     title: task.title,
-    clientName: task.clientName,
     groupId: task.groupId ?? "",
     dueDate: task.dueDate ?? "",
     notes: task.notes,
   });
+  const [client, setClient] = useState<ClientChoice>({ code: task.clientCode, name: task.clientName });
   const bind = (key: keyof typeof values) => ({
     value: values[key],
     onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [key]: e.target.value })),
@@ -327,7 +330,7 @@ function EditForm({
       className={`${CARD} mt-6 grid gap-4 sm:grid-cols-2`}
       onSubmit={(e) => {
         e.preventDefault();
-        onSave(values);
+        onSave({ ...values, clientCode: client.code, clientName: client.name });
       }}
     >
       <h2 className="font-serif text-lg text-navy sm:col-span-2">Edit details</h2>
@@ -335,17 +338,14 @@ function EditForm({
         Task title
         <input required maxLength={200} {...bind("title")} />
       </label>
-      <label className="text-sm font-medium text-navy">
-        Client
-        <input maxLength={200} {...bind("clientName")} />
-      </label>
+      <ClientPicker value={client} onChange={setClient} />
       <label className="text-sm font-medium text-navy">
         Group
         <select {...bind("groupId")}>
           <option value="">No group</option>
-          {groups.map((g) => (
+          {groupOptions(groups).map((g) => (
             <option key={g.id} value={g.id}>
-              {g.name}
+              {g.path}
             </option>
           ))}
         </select>

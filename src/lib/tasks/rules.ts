@@ -32,7 +32,10 @@ export interface Person {
 export interface Group {
   id: string;
   name: string;
+  parentId: string | null;
 }
+/** Group › Sub-group › Sub-group */
+export const MAX_DEPTH = 3;
 export interface Preset {
   id: string;
   groupId: string;
@@ -43,6 +46,8 @@ export interface TaskSummary {
   id: string;
   title: string;
   clientName: string;
+  /** Set when the client was picked from the client list. */
+  clientCode: string | null;
   groupId: string | null;
   assigneeId: string | null;
   dueDate: string | null;
@@ -182,4 +187,38 @@ export function isDate(v: unknown): v is string {
   if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const t = Date.parse(`${v}T00:00:00Z`);
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === v && v >= "2000-01-01" && v <= "2100-12-31";
+}
+
+// ---------- groups and sub-groups ----------
+
+/** The chain from the top group down to this one. */
+export function groupChain(groups: Group[], id: string | null | undefined): Group[] {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const chain: Group[] = [];
+  let g = id ? byId.get(id) : undefined;
+  while (g && !chain.includes(g)) {
+    chain.unshift(g);
+    g = g.parentId ? byId.get(g.parentId) : undefined;
+  }
+  return chain;
+}
+
+export const groupPath = (groups: Group[], id: string | null | undefined) =>
+  groupChain(groups, id).map((g) => g.name).join(" › ");
+
+/** Is `id` the group `ancestorId`, or somewhere inside it? */
+export const isWithin = (groups: Group[], id: string | null, ancestorId: string) =>
+  groupChain(groups, id).some((g) => g.id === ancestorId);
+
+/** Every group in tree order, with its full path, for drop-down lists. */
+export function groupOptions(groups: Group[]): { id: string; path: string }[] {
+  const out: { id: string; path: string }[] = [];
+  const walk = (parentId: string | null) => {
+    for (const g of groups.filter((x) => x.parentId === parentId)) {
+      out.push({ id: g.id, path: groupPath(groups, g.id) });
+      walk(g.id);
+    }
+  };
+  walk(null);
+  return out;
 }

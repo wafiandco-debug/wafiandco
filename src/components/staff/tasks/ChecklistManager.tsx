@@ -1,20 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import type { Board, Group, Preset } from "@/lib/tasks/rules";
+import { MAX_DEPTH, groupChain, isWithin, type Board, type Group, type Preset } from "@/lib/tasks/rules";
 import { call } from "./api";
 import ItemsEditor from "./ItemsEditor";
 
+type Lists = { groups: Group[]; presets: Preset[] };
 type Draft = { id?: string; groupId: string; name: string; items: string[] };
+type Naming = { mode: "add" | "rename"; groupId: string; name: string };
+
+const LINK = "font-medium text-navy hover:text-saffron";
+const QUIET_LINK = "font-medium text-navy/40 hover:text-red-600";
 
 export default function ChecklistManager() {
-  const [lists, setLists] = useState<{ groups: Group[]; presets: Preset[] } | null>(null);
+  const [lists, setLists] = useState<Lists | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [topId, setTopId] = useState("");
   const [newGroup, setNewGroup] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [naming, setNaming] = useState<Naming | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -44,9 +52,12 @@ export default function ChecklistManager() {
     }
   }
 
+  const tops = lists?.groups.filter((g) => !g.parentId) ?? [];
+  const top = tops.find((g) => g.id === topId) ?? tops[0];
+
   const editor = draft && (
     <form
-      className="mt-3 rounded-xl border border-saffron/50 p-4"
+      className="my-2 rounded-xl border border-saffron/50 p-2 sm:p-4"
       onSubmit={async (e: FormEvent) => {
         e.preventDefault();
         if (await act({ action: "save-preset", ...draft })) setDraft(null);
@@ -69,6 +80,107 @@ export default function ChecklistManager() {
     </form>
   );
 
+  const namingForm = (placeholder: string) =>
+    naming && (
+      <form
+        className="my-2 flex max-w-md gap-2"
+        onSubmit={async (e: FormEvent) => {
+          e.preventDefault();
+          const ok = await act(
+            naming.mode === "add"
+              ? { action: "add-group", parentId: naming.groupId, name: naming.name }
+              : { action: "rename-group", id: naming.groupId, name: naming.name }
+          );
+          if (ok) setNaming(null);
+        }}
+      >
+        <input required autoFocus aria-label={placeholder} placeholder={placeholder} maxLength={60} value={naming.name} onChange={(e) => setNaming({ ...naming, name: e.target.value })} className={`${INPUT} !mt-0 min-w-0 flex-1 !py-2 text-sm`} />
+        <button type="submit" disabled={busy} className={BTN_QUIET}>
+          Save
+        </button>
+        <button type="button" aria-label="Cancel" className="px-1 text-lg text-navy/40" onClick={() => setNaming(null)}>
+          ×
+        </button>
+      </form>
+    );
+
+  // One group with its checklists, then the groups inside it.
+  function section(g: Group): ReactNode {
+    if (!lists) return null;
+    const children = lists.groups.filter((c) => c.parentId === g.id);
+    const presets = lists.presets.filter((p) => p.groupId === g.id);
+    const depth = groupChain(lists.groups, g.id).length;
+    const count = lists.presets.filter((p) => isWithin(lists.groups, p.groupId, g.id)).length;
+    return (
+      <div key={g.id} className={depth > 1 ? "mt-4 border-l-2 border-navy/10 pl-2 sm:pl-5" : ""}>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2 className={`min-w-0 break-words font-serif text-navy ${depth === 1 ? "text-xl" : "text-lg"}`}>
+            {g.name} <span className="text-sm text-navy/40">({count})</span>
+          </h2>
+          <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
+            <button type="button" className={LINK} onClick={() => setDraft({ groupId: g.id, name: "", items: [""] })}>
+              + Checklist
+            </button>
+            {depth < MAX_DEPTH && (
+              <button type="button" className={LINK} onClick={() => setNaming({ mode: "add", groupId: g.id, name: "" })}>
+                + Sub-group
+              </button>
+            )}
+            <button type="button" className={LINK} onClick={() => setNaming({ mode: "rename", groupId: g.id, name: g.name })}>
+              Rename
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              className={QUIET_LINK}
+              onClick={() => confirm(`Delete "${g.name}", with its sub-groups and checklists? Existing tasks are kept.`) && act({ action: "delete-group", id: g.id })}
+            >
+              Delete
+            </button>
+          </span>
+        </div>
+        {naming?.groupId === g.id && namingForm(naming.mode === "add" ? "New sub-group name" : "Group name")}
+        {draft && !draft.id && draft.groupId === g.id && editor}
+        {presets.length > 0 && (
+          <ul className="mt-2 space-y-1">
+            {presets.map((p) =>
+              draft?.id === p.id ? (
+                <li key={p.id} className="-mr-2 sm:mr-0">{editor}</li>
+              ) : (
+                <li key={p.id} className="rounded-lg bg-navy/5 px-3 py-2">
+                  <div className="flex items-center justify-between gap-3">
+                    <button type="button" aria-expanded={open === p.id} className="min-w-0 break-words text-left text-sm text-navy" onClick={() => setOpen(open === p.id ? null : p.id)}>
+                      <span aria-hidden="true" className="mr-2 text-navy/40">
+                        {open === p.id ? "▾" : "▸"}
+                      </span>
+                      {p.name} <span className="text-navy/50">({p.items.length})</span>
+                    </button>
+                    <span className="flex shrink-0 gap-3 text-xs">
+                      <button type="button" className={LINK} onClick={() => setDraft({ ...p, items: [...p.items] })}>
+                        Edit
+                      </button>
+                      <button type="button" className={QUIET_LINK} disabled={busy} onClick={() => confirm(`Delete the checklist "${p.name}"?`) && act({ action: "delete-preset", id: p.id })}>
+                        Delete
+                      </button>
+                    </span>
+                  </div>
+                  {open === p.id && (
+                    <ol className="mt-2 list-decimal space-y-1 pl-9 text-sm text-navy/70">
+                      {p.items.map((item, i) => (
+                        <li key={i}>{item}</li>
+                      ))}
+                    </ol>
+                  )}
+                </li>
+              )
+            )}
+          </ul>
+        )}
+        {children.map(section)}
+      </div>
+    );
+  }
+
   return (
     <div>
       <Link href="/staff/tasks" className="text-sm font-medium text-navy/60 hover:text-saffron">
@@ -76,14 +188,34 @@ export default function ChecklistManager() {
       </Link>
       <h1 className="mt-3 font-serif text-2xl text-navy">Checklists</h1>
       <p className="mt-1 text-sm text-navy/60">
-        Ready-made checklists, arranged by group. A new task copies the items, so changing a
-        checklist here doesn&apos;t alter tasks already created.
+        A new task copies the items, so changing a checklist here doesn&apos;t alter tasks already
+        created.
       </p>
       {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
       {!lists && !error && <p className="mt-4 text-sm text-navy/60">Loading…</p>}
 
       {lists && (
         <>
+          <div className="mt-5 flex flex-wrap gap-2">
+            {tops.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={top?.id === g.id}
+                onClick={() => {
+                  setTopId(g.id);
+                  setDraft(null);
+                  setNaming(null);
+                }}
+                className={`rounded-full border px-4 py-2 text-sm font-medium ${top?.id === g.id ? "border-navy bg-navy text-white" : "border-navy/15 bg-white text-navy"}`}
+              >
+                {g.name}
+              </button>
+            ))}
+          </div>
+
+          {top && <section className={`${CARD} mt-4 !p-4 sm:!p-6`}>{section(top)}</section>}
+
           <form
             className="mt-5 flex max-w-md gap-2"
             onSubmit={async (e: FormEvent) => {
@@ -91,59 +223,11 @@ export default function ChecklistManager() {
               if (await act({ action: "add-group", name: newGroup })) setNewGroup("");
             }}
           >
-            <input required aria-label="New group name" placeholder="New group name" maxLength={60} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className={`${INPUT} !mt-0 min-w-0 flex-1 !py-2 text-sm`} />
+            <input required aria-label="New main group name" placeholder="New main group name" maxLength={60} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} className={`${INPUT} !mt-0 min-w-0 flex-1 !py-2 text-sm`} />
             <button type="submit" disabled={busy} className={BTN_QUIET}>
               Add group
             </button>
           </form>
-
-          <div className="mt-5 grid items-start gap-5 md:grid-cols-2">
-            {lists.groups.map((g) => (
-              <section key={g.id} className={`${CARD} min-w-0`}>
-                <div className="flex items-center justify-between gap-3">
-                  <h2 className="min-w-0 break-words font-serif text-lg text-navy">{g.name}</h2>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => confirm(`Delete the group "${g.name}" and its checklists? Existing tasks are kept.`) && act({ action: "delete-group", id: g.id })}
-                    className="shrink-0 text-xs font-medium text-navy/40 hover:text-red-600"
-                  >
-                    Delete group
-                  </button>
-                </div>
-                <ul className="mt-3 space-y-2">
-                  {lists.presets
-                    .filter((p) => p.groupId === g.id)
-                    .map((p) =>
-                      draft?.id === p.id ? (
-                        <li key={p.id}>{editor}</li>
-                      ) : (
-                        <li key={p.id} className="flex items-center justify-between gap-3 rounded-lg bg-navy/5 px-3 py-2">
-                          <span className="min-w-0 break-words text-sm text-navy">
-                            {p.name} <span className="text-navy/50">({p.items.length})</span>
-                          </span>
-                          <span className="flex shrink-0 gap-3 text-xs font-medium">
-                            <button type="button" className="text-navy hover:text-saffron" onClick={() => setDraft({ ...p, items: [...p.items] })}>
-                              Edit
-                            </button>
-                            <button type="button" className="text-navy/40 hover:text-red-600" disabled={busy} onClick={() => confirm(`Delete the checklist "${p.name}"?`) && act({ action: "delete-preset", id: p.id })}>
-                              Delete
-                            </button>
-                          </span>
-                        </li>
-                      )
-                    )}
-                </ul>
-                {draft && !draft.id && draft.groupId === g.id ? (
-                  editor
-                ) : (
-                  <button type="button" className={`${BTN_QUIET} mt-3`} onClick={() => setDraft({ groupId: g.id, name: "", items: [""] })}>
-                    + New checklist
-                  </button>
-                )}
-              </section>
-            ))}
-          </div>
         </>
       )}
     </div>
