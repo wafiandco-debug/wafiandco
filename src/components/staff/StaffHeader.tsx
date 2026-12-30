@@ -8,14 +8,16 @@ import StaffLogoutButton from "@/components/staff/StaffLogoutButton";
 
 const links = [
   { label: "Dashboard", href: "/staff" },
+  { label: "Tasks", href: "/staff/tasks" },
   { label: "GST Tools", href: "/staff/gst-tools" },
   { label: "Profile", href: "/staff/profile" },
 ];
 
 // Same look as the public site's header: brand bar, logo, underlined links.
-export default function StaffHeader({ name }: { name: string }) {
+export default function StaffHeader({ name, showTeam }: { name: string; showTeam?: boolean }) {
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
+  const items = showTeam ? [...links.slice(0, -1), { label: "Team", href: "/staff/team" }, ...links.slice(-1)] : links;
 
   return (
     <header className="sticky top-0 z-50 border-b border-navy/10 bg-white/95 backdrop-blur">
@@ -32,8 +34,8 @@ export default function StaffHeader({ name }: { name: string }) {
           />
         </Link>
 
-        <nav className="hidden items-center gap-6 whitespace-nowrap md:flex lg:gap-8">
-          {links.map((link) => {
+        <nav className="hidden items-center gap-5 whitespace-nowrap lg:flex xl:gap-8">
+          {items.map((link) => {
             const active = link.href === "/staff" ? pathname === "/staff" : pathname.startsWith(link.href);
             return (
               <Link
@@ -51,13 +53,13 @@ export default function StaffHeader({ name }: { name: string }) {
             );
           })}
           <span className="h-5 w-px bg-navy/15" aria-hidden="true" />
-          <span className="hidden max-w-[12rem] truncate text-sm text-navy/60 lg:inline">{name}</span>
+          <span className="hidden max-w-[12rem] truncate text-sm text-navy/60 xl:inline">{name}</span>
           <StaffLogoutButton />
         </nav>
 
         <button
           type="button"
-          className="relative h-6 w-6 shrink-0 text-navy md:hidden"
+          className="relative h-6 w-6 shrink-0 text-navy lg:hidden"
           aria-label="Toggle menu"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
@@ -68,9 +70,9 @@ export default function StaffHeader({ name }: { name: string }) {
         </button>
       </div>
 
-      <div className={`overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out md:hidden ${open ? "max-h-[360px] border-t" : "max-h-0 border-t-0"}`}>
+      <div className={`overflow-hidden border-navy/10 bg-white transition-[max-height,border-color] duration-300 ease-out lg:hidden ${open ? "max-h-[440px] border-t" : "max-h-0 border-t-0"}`}>
         <nav className="flex flex-col gap-4 px-6 py-4" aria-hidden={!open}>
-          {links.map((link) => (
+          {items.map((link) => (
             <Link key={link.href} href={link.href} tabIndex={open ? 0 : -1} className="text-base font-medium text-navy transition-colors hover:text-saffron" onClick={() => setOpen(false)}>
               {link.label}
             </Link>

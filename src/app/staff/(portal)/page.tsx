@@ -55,6 +55,16 @@ export default async function StaffDashboardPage() {
       <section className="min-w-0 lg:col-span-2">
         <h2 className="font-serif text-xl text-navy">Your tools</h2>
         <Link
+          href="/staff/tasks"
+          className={`${CARD} mt-4 block transition-colors hover:border-saffron`}
+        >
+          <h3 className="font-serif text-lg text-navy">Tasks</h3>
+          <p className="mt-1 text-sm text-navy/70">
+            Your work with its checklists and due dates. Tick items, transfer a task or mark it
+            completed.
+          </p>
+        </Link>
+        <Link
           href="/staff/gst-tools"
           className={`${CARD} mt-4 block transition-colors hover:border-saffron`}
         >

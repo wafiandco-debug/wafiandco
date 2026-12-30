@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAdminRequest } from "@/lib/adminAuth";
+import { setStaffRole } from "@/lib/staffAccounts";
 import { generateTempPassword } from "@/lib/staffAuth";
 import { supabaseAdmin } from "@/lib/supabase";
 
@@ -23,6 +24,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
 
   const body = await req.json().catch(() => null);
   const action = (body?.action ?? "").toString();
+
+  if (action === "set-role") {
+    const result = await setStaffRole(id, body?.role);
+    return NextResponse.json(result.body, { status: result.status });
+  }
 
   if (action === "deactivate") {
     // A ban blocks new sign-ins and token refreshes; "active" blocks the

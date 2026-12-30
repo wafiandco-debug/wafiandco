@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { ROLES, ROLE_LABELS, type Role } from "@/lib/tasks/rules";
 
 type Staff = {
   user_id: string;
@@ -10,6 +11,7 @@ type Staff = {
   phone: string | null;
   joined_on: string | null;
   active: boolean;
+  role: Role;
 };
 
 const INPUT =
@@ -19,7 +21,17 @@ const BTN =
 const SMALL =
   "rounded-full border border-navy/20 px-3 py-1 text-xs font-medium text-navy transition-colors hover:border-saffron hover:text-saffron disabled:opacity-60";
 
-export default function StaffManager() {
+// Used by the admin panel, and by the Super Admin's Team page, which can add
+// people and set roles but not deactivate accounts or reset passwords.
+export default function StaffManager({
+  endpoint = "/api/admin/staff",
+  accountActions = true,
+  selfId,
+}: {
+  endpoint?: string;
+  accountActions?: boolean;
+  selfId?: string;
+}) {
   const [staff, setStaff] = useState<Staff[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -32,9 +44,10 @@ export default function StaffManager() {
   const [designation, setDesignation] = useState("");
   const [phone, setPhone] = useState("");
   const [joinedOn, setJoinedOn] = useState("");
+  const [role, setRole] = useState<Role>("staff");
 
   const load = useCallback(async () => {
-    const res = await fetch("/api/admin/staff");
+    const res = await fetch(endpoint);
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       setError(data.error || "Could not load staff.");
@@ -43,7 +56,7 @@ export default function StaffManager() {
       setError("");
     }
     setLoading(false);
-  }, []);
+  }, [endpoint]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -55,10 +68,10 @@ export default function StaffManager() {
     setBusy(true);
     setError("");
     setIssued(null);
-    const res = await fetch("/api/admin/staff", {
+    const res = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fullName, email, designation, phone, joinedOn }),
+      body: JSON.stringify({ fullName, email, designation, phone, joinedOn, role }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -73,18 +86,19 @@ export default function StaffManager() {
     setDesignation("");
     setPhone("");
     setJoinedOn("");
+    setRole("staff");
     load();
   }
 
-  async function act(id: string, name: string, action: string) {
+  async function act(id: string, name: string, action: string, extra?: Record<string, string>) {
     if (action === "deactivate" && !confirm(`Deactivate ${name}? They will be signed out.`)) return;
     if (action === "reset-password" && !confirm(`Issue a new temporary password for ${name}?`)) return;
     setBusy(true);
     setError("");
-    const res = await fetch(`/api/admin/staff/${id}`, {
+    const res = await fetch(`${endpoint}/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...extra }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -158,6 +172,16 @@ export default function StaffManager() {
           Date of joining (optional)
           <input type="date" value={joinedOn} onChange={(e) => setJoinedOn(e.target.value)} className={INPUT} />
         </label>
+        <label className="text-sm font-medium text-navy">
+          Role
+          <select value={role} onChange={(e) => setRole(e.target.value as Role)} className={INPUT}>
+            {ROLES.map((r) => (
+              <option key={r} value={r}>
+                {ROLE_LABELS[r]}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="flex items-end">
           <button type="submit" disabled={busy} className={BTN}>
             {busy ? "Working…" : "Create account"}
@@ -166,27 +190,28 @@ export default function StaffManager() {
       </form>
 
       <div className="mt-8 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-b border-navy/10 text-xs uppercase tracking-wider text-navy/50">
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Designation</th>
               <th className="px-4 py-3">Email</th>
+              <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3">Actions</th>
+              {accountActions && <th className="px-4 py-3">Actions</th>}
             </tr>
           </thead>
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-navy/50">
+                <td colSpan={accountActions ? 6 : 5} className="px-4 py-6 text-navy/50">
                   Loading…
                 </td>
               </tr>
             )}
             {!loading && staff.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-4 py-6 text-navy/50">
+                <td colSpan={accountActions ? 6 : 5} className="px-4 py-6 text-navy/50">
                   No staff accounts yet.
                 </td>
               </tr>
@@ -197,6 +222,21 @@ export default function StaffManager() {
                 <td className="px-4 py-3 text-navy/70">{s.designation || "—"}</td>
                 <td className="px-4 py-3 text-navy/70">{s.email}</td>
                 <td className="px-4 py-3">
+                  <select
+                    aria-label={`Role of ${s.full_name}`}
+                    value={s.role}
+                    disabled={busy || s.user_id === selfId}
+                    onChange={(e) => act(s.user_id, s.full_name, "set-role", { role: e.target.value })}
+                    className="rounded-lg border border-navy/20 bg-white px-2 py-1 text-sm text-navy disabled:opacity-60"
+                  >
+                    {ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABELS[r]}
+                      </option>
+                    ))}
+                  </select>
+                </td>
+                <td className="px-4 py-3">
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
                       s.active ? "bg-emerald-100 text-emerald-700" : "bg-mist text-navy/60"
@@ -205,6 +245,7 @@ export default function StaffManager() {
                     {s.active ? "Active" : "Deactivated"}
                   </span>
                 </td>
+                {accountActions && (
                 <td className="px-4 py-3">
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -236,6 +277,7 @@ export default function StaffManager() {
                     )}
                   </div>
                 </td>
+                )}
               </tr>
             ))}
           </tbody>

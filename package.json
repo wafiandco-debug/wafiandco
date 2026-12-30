@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test:gst": "tsx scripts/test-gst-engine.ts"
+    "test:gst": "tsx scripts/test-gst-engine.ts",
+    "test:tasks": "tsx scripts/test-tasks.ts"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",

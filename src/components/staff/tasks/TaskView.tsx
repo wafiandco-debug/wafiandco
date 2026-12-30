@@ -1,0 +1,369 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
+import {
+  canManage,
+  formatDate,
+  formatDateTime,
+  isSuper,
+  type Group,
+  type Me,
+  type Person,
+  type TaskDetail,
+} from "@/lib/tasks/rules";
+import { call } from "./api";
+
+type Data = { me: Me; task: TaskDetail; people: Person[]; groups: Group[] };
+
+export default function TaskView({ id }: { id: string }) {
+  const router = useRouter();
+  const url = `/api/staff/tasks/${id}`;
+  const [data, setData] = useState<Data | null>(null);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [toId, setToId] = useState("");
+  const [note, setNote] = useState("");
+  const [future, setFuture] = useState(false);
+  const [newItem, setNewItem] = useState("");
+  const [editing, setEditing] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      setData(await call<Data>(url));
+      setError("");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, [url]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    load();
+  }, [load]);
+
+  async function act(body: Record<string, unknown>): Promise<boolean> {
+    setBusy(true);
+    setError("");
+    try {
+      const next = await call<Data | { transferred: true }>(url, "PATCH", body);
+      if ("transferred" in next) router.push("/staff/tasks");
+      else setData(next);
+      setBusy(false);
+      return true;
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+      // Someone else may have changed the task; show how it stands now.
+      call<Data>(url).then(setData, () => undefined);
+      return false;
+    }
+  }
+
+  async function remove() {
+    if (!confirm("Delete this task and its history? This can't be undone. A monthly repeat will still continue unless you stop it first.")) return;
+    setBusy(true);
+    try {
+      await call(url, "DELETE");
+      router.push("/staff/tasks");
+    } catch (err) {
+      setError((err as Error).message);
+      setBusy(false);
+    }
+  }
+
+  const back = (
+    <Link href="/staff/tasks" className="text-sm font-medium text-navy/60 hover:text-saffron">
+      ← All tasks
+    </Link>
+  );
+
+  if (!data) {
+    return (
+      <div>
+        {back}
+        <p className={`mt-4 text-sm ${error ? "text-red-600" : "text-navy/60"}`}>{error || "Loading…"}</p>
+      </div>
+    );
+  }
+
+  const { me, task, people, groups } = data;
+  const manager = canManage(me.role);
+  const open = task.status === "open";
+  const left = task.total - task.done;
+  const holder = people.find((p) => p.id === task.assigneeId)?.name ?? "Unassigned";
+  const group = groups.find((g) => g.id === task.groupId)?.name;
+
+  return (
+    <div>
+      {back}
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="break-words font-serif text-2xl text-navy">{task.title}</h1>
+          <p className="mt-1 break-words text-sm text-navy/60">
+            {[task.clientName, group, task.presetName && `Checklist: ${task.presetName}`].filter(Boolean).join(" · ")}
+          </p>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-sm font-medium ${open ? "bg-navy/5 text-navy" : "bg-emerald-100 text-emerald-700"}`}>
+          {open ? "Open" : "Completed"}
+        </span>
+      </div>
+
+      <dl className={`${CARD} mt-5 grid grid-cols-2 gap-4 !p-4 text-sm sm:grid-cols-4`}>
+        {[
+          ["With", holder],
+          ["Due", formatDate(task.dueDate)],
+          ["Created by", task.createdBy],
+          task.completedAt
+            ? ["Completed", `${task.completedBy}, ${formatDateTime(task.completedAt)}`]
+            : ["Repeats", task.repeating ? "Every month" : "No"],
+        ].map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-navy/50">{k}</dt>
+            <dd className="break-words text-navy">{v}</dd>
+          </div>
+        ))}
+        {task.notes && (
+          <div className="col-span-2 sm:col-span-4">
+            <dt className="text-navy/50">Notes</dt>
+            <dd className="whitespace-pre-wrap break-words text-navy">{task.notes}</dd>
+          </div>
+        )}
+      </dl>
+
+      {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <section className={`${CARD} min-w-0 lg:col-span-2`}>
+          <h2 className="font-serif text-lg text-navy">
+            Checklist {task.total > 0 && <span className="text-sm text-navy/50">({task.done} of {task.total} done)</span>}
+          </h2>
+          {task.total === 0 && <p className="mt-2 text-sm text-navy/60">This task has no checklist.</p>}
+          <ul className="mt-3 space-y-1">
+            {task.items.map((item) => (
+              <li key={item.id} className="flex items-start gap-2">
+                <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-navy/5">
+                  <input
+                    type="checkbox"
+                    checked={item.done}
+                    disabled={busy || !open}
+                    onChange={(e) => act({ action: "tick", itemId: item.id, done: e.target.checked })}
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
+                  />
+                  <span className="min-w-0">
+                    <span className={`block break-words text-sm ${item.done ? "text-navy/50 line-through" : "text-navy"}`}>{item.label}</span>
+                    {item.done && item.doneAt && (
+                      <span className="block text-xs text-navy/40">
+                        {item.doneBy}, {formatDateTime(item.doneAt)}
+                      </span>
+                    )}
+                  </span>
+                </label>
+                {manager && open && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${item.label}`}
+                    disabled={busy}
+                    onClick={() => confirm(`Remove "${item.label}" from this task?`) && act({ action: "remove-item", itemId: item.id })}
+                    className="shrink-0 px-2 py-1.5 text-lg leading-none text-navy/30 hover:text-red-600"
+                  >
+                    ×
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {manager && open && (
+            <form
+              className="mt-3 flex gap-2"
+              onSubmit={async (e: FormEvent) => {
+                e.preventDefault();
+                if (newItem.trim() && (await act({ action: "add-item", label: newItem }))) setNewItem("");
+              }}
+            >
+              <input aria-label="New checklist item" placeholder="Add an item" maxLength={200} value={newItem} onChange={(e) => setNewItem(e.target.value)} className={`${INPUT} !mt-0 min-w-0 flex-1 !py-2 text-sm`} />
+              <button type="submit" disabled={busy} className={BTN_QUIET}>
+                Add
+              </button>
+            </form>
+          )}
+          {open && (
+            <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-navy/10 pt-4">
+              <button type="button" disabled={busy || left > 0} onClick={() => act({ action: "complete" })} className={BTN}>
+                Mark as completed
+              </button>
+              {left > 0 && <span className="text-sm text-navy/60">Tick the remaining {left} to complete.</span>}
+            </div>
+          )}
+          {!open && manager && (
+            <div className="mt-5 border-t border-navy/10 pt-4">
+              <button type="button" disabled={busy} onClick={() => act({ action: "reopen" })} className={BTN_QUIET}>
+                Reopen task
+              </button>
+            </div>
+          )}
+        </section>
+
+        <div className="min-w-0 space-y-6">
+          {open && (
+            <form
+              className={CARD}
+              onSubmit={async (e: FormEvent) => {
+                e.preventDefault();
+                if (await act({ action: "transfer", toId, note, future })) {
+                  setToId("");
+                  setNote("");
+                  setFuture(false);
+                }
+              }}
+            >
+              <h2 className="font-serif text-lg text-navy">Transfer</h2>
+              <label className="mt-3 block text-sm font-medium text-navy">
+                To
+                <select required value={toId} onChange={(e) => setToId(e.target.value)} className={INPUT}>
+                  <option value="">Choose a person</option>
+                  {people
+                    .filter((p) => p.active && p.id !== task.assigneeId)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label className="mt-3 block text-sm font-medium text-navy">
+                Note (optional)
+                <input maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} className={INPUT} />
+              </label>
+              {manager && task.repeating && (
+                <label className="mt-3 flex items-center gap-2 text-sm text-navy">
+                  <input type="checkbox" checked={future} onChange={(e) => setFuture(e.target.checked)} className="h-4 w-4 accent-saffron" />
+                  Also give future months to them
+                </label>
+              )}
+              <button type="submit" disabled={busy} className={`${BTN_QUIET} mt-4`}>
+                Transfer task
+              </button>
+              {!manager && <p className="mt-2 text-xs text-navy/50">Once transferred, it leaves your list.</p>}
+            </form>
+          )}
+
+          {manager && (
+            <div className={`${CARD} flex flex-wrap gap-2`}>
+              {open && (
+                <button type="button" className={BTN_QUIET} onClick={() => setEditing((v) => !v)}>
+                  {editing ? "Close editing" : "Edit details"}
+                </button>
+              )}
+              {task.repeating && (
+                <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => confirm("Stop creating this task every month?") && act({ action: "stop-repeat" })}>
+                  Stop repeating
+                </button>
+              )}
+              {isSuper(me.role) && (
+                <button type="button" disabled={busy} onClick={remove} className={`${BTN_QUIET} !text-red-600`}>
+                  Delete task
+                </button>
+              )}
+              {!open && !task.repeating && !isSuper(me.role) && <p className="text-sm text-navy/60">Reopen the task to edit it.</p>}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {editing && open && (
+        <EditForm
+          task={task}
+          groups={groups}
+          busy={busy}
+          onSave={async (values) => {
+            if (await act({ action: "edit", ...values })) setEditing(false);
+          }}
+        />
+      )}
+
+      <section className={`${CARD} mt-6`}>
+        <h2 className="font-serif text-lg text-navy">History</h2>
+        <ul className="mt-3 space-y-2 text-sm">
+          {[...task.history].reverse().map((h) => (
+            <li key={h.id} className="break-words text-navy/70">
+              <span className="text-navy/40">{formatDateTime(h.at)}</span> · <span className="font-medium text-navy">{h.who}</span> {h.kind}
+              {h.detail && `: ${h.detail}`}
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}
+
+function EditForm({
+  task,
+  groups,
+  busy,
+  onSave,
+}: {
+  task: TaskDetail;
+  groups: Group[];
+  busy: boolean;
+  onSave: (values: Record<string, string>) => void;
+}) {
+  const [values, setValues] = useState({
+    title: task.title,
+    clientName: task.clientName,
+    groupId: task.groupId ?? "",
+    dueDate: task.dueDate ?? "",
+    notes: task.notes,
+  });
+  const bind = (key: keyof typeof values) => ({
+    value: values[key],
+    onChange: (e: { target: { value: string } }) => setValues((v) => ({ ...v, [key]: e.target.value })),
+    className: INPUT,
+  });
+  return (
+    <form
+      className={`${CARD} mt-6 grid gap-4 sm:grid-cols-2`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        onSave(values);
+      }}
+    >
+      <h2 className="font-serif text-lg text-navy sm:col-span-2">Edit details</h2>
+      <label className="text-sm font-medium text-navy">
+        Task title
+        <input required maxLength={200} {...bind("title")} />
+      </label>
+      <label className="text-sm font-medium text-navy">
+        Client
+        <input maxLength={200} {...bind("clientName")} />
+      </label>
+      <label className="text-sm font-medium text-navy">
+        Group
+        <select {...bind("groupId")}>
+          <option value="">No group</option>
+          {groups.map((g) => (
+            <option key={g.id} value={g.id}>
+              {g.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="text-sm font-medium text-navy">
+        Due date
+        <input type="date" {...bind("dueDate")} />
+      </label>
+      <label className="text-sm font-medium text-navy sm:col-span-2">
+        Notes
+        <textarea rows={3} maxLength={2000} {...bind("notes")} />
+      </label>
+      <div className="sm:col-span-2">
+        <button type="submit" disabled={busy} className={BTN}>
+          Save changes
+        </button>
+        {task.monthly && <p className="mt-2 text-xs text-navy/50">Changes apply to this month&apos;s task only.</p>}
+      </div>
+    </form>
+  );
+}

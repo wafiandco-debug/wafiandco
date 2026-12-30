@@ -1,6 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { supabaseAdmin } from "@/lib/supabase";
+import { toRole, type Role } from "@/lib/tasks/rules";
 
 // Staff sign-in uses Supabase Auth (one account per person, created by the
 // admin). The session lives in httpOnly cookies that only the server reads,
@@ -46,12 +47,15 @@ export type StaffProfile = {
   phone: string | null;
   joined_on: string | null;
   active: boolean;
+  /** Absent until the task-manager SQL has been run. */
+  role?: string;
 };
 
 export type StaffContext = {
   userId: string;
   email: string;
   profile: StaffProfile;
+  role: Role;
 };
 
 // Returns the signed-in staff member and their profile, or null when there is
@@ -67,12 +71,13 @@ export async function getStaffContext(): Promise<StaffContext | null> {
 
   const { data: profile } = await supabaseAdmin
     .from("staff_profiles")
-    .select("user_id, full_name, designation, email, phone, joined_on, active")
+    // "*" so sign-in keeps working before the role column has been added.
+    .select("*")
     .eq("user_id", user.id)
     .maybeSingle();
 
   if (!profile || !profile.active) return null;
-  return { userId: user.id, email: user.email ?? profile.email, profile };
+  return { userId: user.id, email: user.email ?? profile.email, profile, role: toRole(profile.role) };
 }
 
 // Records that a staff member did something. Deliberately stores no file
