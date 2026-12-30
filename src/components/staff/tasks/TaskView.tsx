@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import {
   canManage,
+  describeSchedule,
   formatDate,
   formatDateTime,
   groupOptions,
@@ -71,7 +72,7 @@ export default function TaskView({ id }: { id: string }) {
   }
 
   async function remove() {
-    if (!confirm("Delete this task and its history? This can't be undone. A monthly repeat will still continue unless you stop it first.")) return;
+    if (!confirm("Delete this task and its history? This can't be undone. A repeating schedule will still continue unless you stop it first.")) return;
     setBusy(true);
     try {
       await call(url, "DELETE");
@@ -126,7 +127,7 @@ export default function TaskView({ id }: { id: string }) {
           ["Created by", task.createdBy],
           task.completedAt
             ? ["Completed", `${task.completedBy}, ${formatDateTime(task.completedAt)}`]
-            : ["Repeats", task.repeating ? "Every month" : "No"],
+            : ["Repeats", task.repeating && task.schedule ? describeSchedule(task.schedule) : "No"],
         ].map(([k, v]) => (
           <div key={k} className="min-w-0">
             <dt className="text-navy/50">{k}</dt>
@@ -248,7 +249,7 @@ export default function TaskView({ id }: { id: string }) {
               {manager && task.repeating && (
                 <label className="mt-3 flex items-center gap-2 text-sm text-navy">
                   <input type="checkbox" checked={future} onChange={(e) => setFuture(e.target.checked)} className="h-4 w-4 accent-saffron" />
-                  Also give future months to them
+                  Also give future repeats to them
                 </label>
               )}
               <button type="submit" disabled={busy} className={`${BTN_QUIET} mt-4`}>
@@ -266,7 +267,7 @@ export default function TaskView({ id }: { id: string }) {
                 </button>
               )}
               {task.repeating && (
-                <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => confirm("Stop creating this task every month?") && act({ action: "stop-repeat" })}>
+                <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => confirm("Stop repeating this task? Tasks already made stay.") && act({ action: "stop-repeat" })}>
                   Stop repeating
                 </button>
               )}
@@ -367,7 +368,7 @@ function EditForm({
         <button type="submit" disabled={busy} className={BTN}>
           Save changes
         </button>
-        {task.monthly && <p className="mt-2 text-xs text-navy/50">Changes apply to this month&apos;s task only.</p>}
+        {task.repeat && <p className="mt-2 text-xs text-navy/50">Changes apply to this task only, not to later repeats.</p>}
       </div>
     </form>
   );

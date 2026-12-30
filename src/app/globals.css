@@ -588,3 +588,68 @@ img {
     transform: none;
   }
 }
+
+/* ---------- staff area: wallpaper and gentle transitions ---------- */
+
+.staff-wallpaper {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: url("/staff-wallpaper.svg") center / cover no-repeat;
+  pointer-events: none;
+}
+
+/* The sign-in screens use the office photograph, darkened behind the card. */
+.staff-photo {
+  background:
+    linear-gradient(rgba(10, 12, 20, 0.35), rgba(10, 12, 20, 0.6)),
+    url("/header-banner.webp") center / cover no-repeat;
+}
+
+@layer base {
+  /* In the base layer, so a component's own transition classes still win. */
+  .staff :is(input, select, textarea, button, a, summary) {
+    transition:
+      color 0.2s ease,
+      background-color 0.2s ease,
+      border-color 0.2s ease,
+      box-shadow 0.2s ease,
+      transform 0.15s ease,
+      opacity 0.2s ease;
+  }
+  .staff button:not(:disabled):active {
+    transform: scale(0.97);
+  }
+}
+
+/* "backwards" so no transform is left behind to trap drop-down lists. */
+.staff main > div,
+.staff-appear,
+.staff details[open] > :not(summary) {
+  animation: staff-in 0.3s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+
+.staff input[type="checkbox"]:checked {
+  animation: staff-tick 0.28s ease;
+}
+
+@keyframes staff-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes staff-tick {
+  50% {
+    transform: scale(1.25);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staff *,
+  .staff-appear {
+    animation: none !important;
+    transition: none !important;
+  }
+}

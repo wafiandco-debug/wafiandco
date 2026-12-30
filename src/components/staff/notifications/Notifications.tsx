@@ -75,7 +75,7 @@ export default function Notifications({ userId }: { userId: string }) {
       className="pointer-events-none fixed inset-x-3 bottom-3 z-50 flex flex-col gap-2 sm:left-auto sm:w-80"
     >
       {offer && (
-        <div className="pointer-events-auto rounded-xl border border-navy/15 bg-white p-4 shadow-xl">
+        <div className="staff-appear pointer-events-auto rounded-xl border border-navy/15 bg-white p-4 shadow-xl">
           <p className="text-sm font-medium text-navy">Get a notification when a task is assigned to you?</p>
           {error && <p className="mt-1 text-xs text-red-600">{error}</p>}
           <div className="mt-3 flex gap-2">
@@ -102,7 +102,7 @@ export default function Notifications({ userId }: { userId: string }) {
         </Link>
       )}
       {alerts.slice(0, 3).map((a) => (
-        <div key={a.id} className="pointer-events-auto flex items-start gap-2 rounded-xl border border-navy/15 border-l-4 border-l-saffron bg-white p-4 shadow-xl">
+        <div key={a.id} className="staff-appear pointer-events-auto flex items-start gap-2 rounded-xl border border-navy/15 border-l-4 border-l-saffron bg-white p-4 shadow-xl">
           <Link href={`/staff/tasks/${a.id}`} onClick={() => close(a.id)} className="min-w-0 flex-1">
             <span className="block text-xs font-semibold uppercase tracking-wider text-navy/50">New task assigned</span>
             <span className="mt-1 block break-words text-sm font-medium text-navy">{a.title}</span>

@@ -6,7 +6,7 @@ import * as C from "../src/lib/tasks/clients";
 import { createECDH } from "node:crypto";
 import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
-import { groupOptions, groupPath, isWithin, bucketOf, dueDateFor, isDate, periodsAfter, todayIST, type Me, type TaskDetail } from "../src/lib/tasks/rules";
+import { groupOptions, groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -156,12 +156,28 @@ function person(tables: Record<string, Row[]>, name: string, role: Me["role"]): 
 
 async function main() {
   // ---------- dates ----------
-  eq(dueDateFor("2027-02", 31), "2027-02-28", "due day clamps to February");
-  eq(dueDateFor("2028-02", 30), "2028-02-29", "leap year");
-  eq(dueDateFor("2027-04", 11), "2027-04-11", "normal due day");
-  eq(periodsAfter("2026-11", "2027-02"), ["2026-12", "2027-01", "2027-02"], "months across a year end");
-  eq(periodsAfter("2027-03", "2027-01"), [], "no months when already ahead");
-  eq(periodsAfter("2024-01", "2027-01").length, 12, "backfill is capped");
+  eq(dayOfPeriod("2027-02", 1, 31), "2027-02-28", "day clamps to February");
+  eq(dayOfPeriod("2028-02", 1, 30), "2028-02-29", "leap year");
+  eq(dayOfPeriod("2027-04", 1, 11), "2027-04-11", "normal day");
+  eq(["2027-01-15", "2027-03-31", "2027-04-01", "2027-12-31"].map((d) => periodStart(d, "quarterly")), ["2027-01", "2027-01", "2027-04", "2027-10"], "quarters");
+  eq(["2027-01-15", "2027-04-01", "2027-09-30", "2027-10-01"].map((d) => periodStart(d, "half-yearly")), ["2026-10", "2027-04", "2027-04", "2027-10"], "half-years run April to September and October to March");
+  eq(["2027-03-31", "2027-04-01"].map((d) => periodStart(d, "yearly")), ["2026-04", "2027-04"], "years start in April");
+  const sch = (frequency: Schedule["frequency"], createMonth: number, createDay: number, dueMonth: number, dueDay: number): Schedule => ({ frequency, createMonth, createDay, dueMonth, dueDay });
+  const m14 = sch("monthly", 1, 14, 1, 20);
+  eq([duePeriods("2026-12", m14, "2027-01-13"), duePeriods("2026-12", m14, "2027-01-14")], [[], ["2027-01"]], "monthly on the 14th: not on the 13th");
+  eq(duePeriods("2026-11", m14, "2027-02-14"), ["2026-12", "2027-01", "2027-02"], "months across a year end");
+  eq(duePeriods("2027-03", m14, "2027-01-20"), [], "nothing when already ahead");
+  eq(duePeriods("2024-01", m14, "2027-01-20").length, 12, "backfill is capped");
+  const q1 = sch("quarterly", 1, 1, 1, 31);
+  eq([duePeriods("2026-10", q1, "2026-12-31"), duePeriods("2026-10", q1, "2027-01-01")], [[], ["2027-01"]], "quarterly on day 1 waits for the quarter to start");
+  eq([creationDate("2027-07", q1), dueDateOf("2027-07", q1)], ["2027-07-01", "2027-07-31"], "quarterly dates");
+  eq(dueDateOf("2027-04", sch("quarterly", 1, 1, 2, 13)), "2027-05-13", "due in the second month of the quarter");
+  eq(dueDateOf("2027-01", sch("monthly", 1, 25, 1, 5)), "2027-02-05", "a due day before the creation day is next month");
+  eq(dueDateOf("2027-10", sch("quarterly", 3, 25, 1, 10)), "2028-01-10", "and the next quarter");
+  const y = sch("yearly", 6, 1, 7, 30);
+  eq([creationDate("2027-04", y), dueDateOf("2027-04", y)], ["2027-09-01", "2027-10-30"], "yearly: made 1 September, due 30 October");
+  eq([startingPeriod(m14, "2027-01-10"), startingPeriod(m14, "2027-01-14"), startingPeriod(m14, "2027-01-15")], ["2026-12", "2026-12", "2027-01"], "a new schedule starts at the next creation day");
+  eq(describeSchedule(q1), "Quarterly: made on day 1 of 1st month, due on day 31 of 1st month", "description");
   eq(todayIST(new Date("2026-12-31T20:00:00Z")), "2027-01-01", "late UTC evening is next day in India");
   eq([bucketOf("2027-01-01", "2027-01-02"), bucketOf("2027-01-02", "2027-01-02"), bucketOf(null, "2027-01-02")], ["overdue", "today", "upcoming"], "buckets");
   eq([isDate("2027-02-29"), isDate("2028-02-29"), isDate("tomorrow")], [false, true, false], "date validation");
@@ -233,15 +249,15 @@ async function main() {
 
   // ---------- monthly repeat ----------
   const m = await T.createTask(db, mgr, { ...base, dueDate: "2027-01-31", monthly: true });
-  await T.generateMonthly(db, "2027-01-15");
+  await T.generateRepeats(db, "2027-01-15");
   eq(tables.tasks.length, 1, "no second copy in the first month");
-  await T.generateMonthly(db, "2027-03-02");
+  await T.generateRepeats(db, "2027-03-02");
   eq(tables.tasks.map((t) => t.due_date), ["2027-01-31", "2027-02-28", "2027-03-31"], "one copy a month, day kept");
-  await Promise.all([T.generateMonthly(db, "2027-04-01"), T.generateMonthly(db, "2027-04-01")]);
+  await Promise.all([T.generateRepeats(db, "2027-04-01"), T.generateRepeats(db, "2027-04-01")]);
   eq(tables.tasks.length, 4, "two visitors at once make one copy");
   eq(tables.task_checklist_items.length, 8, "each copy has its own checklist");
   await T.deleteTask(db, boss, tables.tasks[3].id);
-  await T.generateMonthly(db, "2027-04-20");
+  await T.generateRepeats(db, "2027-04-20");
   eq(tables.tasks.length, 3, "a deleted copy stays deleted");
   eq((await T.getTask(db, mgr, m.id) as { task: TaskDetail }).task.repeating, true, "shows as repeating");
   await T.updateTask(db, asha, m.id, { action: "transfer", toId: binu.id, future: true });
@@ -250,12 +266,55 @@ async function main() {
   await T.updateTask(db, mgr, m.id, { action: "transfer", toId: binu.id, future: true });
   eq(tables.task_series[0].assignee_id, binu.id, "manager can move future months");
   tables.staff_profiles.find((p) => p.user_id === binu.id)!.active = false;
-  await T.generateMonthly(db, "2027-05-01");
+  await T.generateRepeats(db, "2027-05-01");
   eq(tables.tasks.at(-1)!.assignee_id, null, "deactivated holder leaves the copy unassigned");
   await rejects(T.createTask(db, mgr, { ...base, assigneeId: binu.id }), 400, "cannot assign to a deactivated person");
   await T.updateTask(db, mgr, m.id, { action: "stop-repeat" });
-  await T.generateMonthly(db, "2027-09-01");
+  await T.generateRepeats(db, "2027-09-01");
   eq(tables.tasks.length, 4, "stopped series makes no more");
+
+  // ---------- frequencies and creation days ----------
+  {
+    const t2 = base.title;
+    tables.staff_profiles.find((p) => p.user_id === asha.id)!.active = true;
+    const before = tables.tasks.length;
+    const seriesBefore = tables.task_series.length;
+    const repeat = { frequency: "monthly", createDay: 14, dueDay: 20, createNow: false };
+    const made = await T.createTask(db, mgr, { ...base, repeat }, "2028-01-10") as { id: string; next?: string };
+    eq([made.id, made.next, tables.tasks.length - before, tables.task_series.length - seriesBefore], ["", "2028-01-14", 0, 1], "scheduled only: no task yet");
+    eq((await T.generateRepeats(db, "2028-01-13")).length, 0, "nothing on the 13th");
+    const ids = await T.generateRepeats(db, "2028-01-14");
+    eq([ids.length, tables.tasks.at(-1)!.due_date, tables.tasks.at(-1)!.title], [1, "2028-01-20", t2], "made on the 14th, due on the 20th");
+    eq((await T.generateRepeats(db, "2028-01-31")).length, 0, "only once a month");
+    await T.generateRepeats(db, "2028-02-14");
+    eq(tables.tasks.at(-1)!.due_date, "2028-02-20", "and again on 14 February");
+
+    const series = tables.task_series.at(-1)!;
+    await rejects(T.repeatAction(db, asha, { id: series.id, action: "stop" }), 403, "staff cannot stop a schedule");
+    // On 20 February, with February's copy made, moving to the 25th makes no second one.
+    await T.repeatAction(db, mgr, { id: series.id, action: "edit", frequency: "monthly", createDay: 25, dueDay: 28 }, "2028-02-20");
+    eq([(await T.generateRepeats(db, "2028-02-25")).length, (await T.generateRepeats(db, "2028-03-25")).length], [0, 1], "change takes effect next month");
+    // Changed to quarterly in March: the January quarter already has a copy, so April is next.
+    await T.repeatAction(db, mgr, { id: series.id, action: "edit", frequency: "quarterly", createMonth: 1, createDay: 1, dueMonth: 2, dueDay: 13 }, "2028-03-28");
+    eq([(await T.generateRepeats(db, "2028-03-31")).length, (await T.generateRepeats(db, "2028-04-01")).length, tables.tasks.at(-1)!.due_date], [0, 1, "2028-05-13"], "quarterly after the change");
+    await T.repeatAction(db, mgr, { id: series.id, action: "stop" });
+    eq((await T.generateRepeats(db, "2028-07-01")).length, 0, "stopped");
+    await rejects(T.repeatAction(db, mgr, { id: series.id, action: "stop" }), 404, "already stopped");
+
+    const now = await T.createTask(db, mgr, { ...base, dueDate: "2028-08-31", repeat: { frequency: "quarterly", createMonth: 1, createDay: 1, dueMonth: 1, dueDay: 31, createNow: true } }, "2028-08-05");
+    eq([tables.tasks.at(-1)!.period, (await T.generateRepeats(db, "2028-09-30")).length, (await T.generateRepeats(db, "2028-10-01")).length], ["2028-07", 0, 1], "made now counts as this quarter's copy");
+    eq((await T.getTask(db, mgr, now.id) as { task: TaskDetail }).task.schedule?.frequency, "quarterly", "task shows its schedule");
+    const board = await T.loadBoard(db, mgr);
+    eq(board.repeats.some((r) => r.frequency === "quarterly"), true, "managers see the schedules");
+    eq((await T.loadBoard(db, asha)).repeats.length, 0, "staff don't");
+    for (const bad of [{ frequency: "weekly", createDay: 1, dueDay: 2 }, { frequency: "monthly", createDay: 0, dueDay: 2 }, { frequency: "monthly", createDay: 1, dueDay: 32 }, { frequency: "quarterly", createMonth: 4, createDay: 1, dueMonth: 1, dueDay: 2 }]) {
+      await rejects(T.createTask(db, mgr, { ...base, repeat: { ...bad, createNow: false } }, "2028-01-10"), 400, `bad schedule ${JSON.stringify(bad)}`);
+    }
+    await rejects(T.createTask(db, mgr, { ...base, repeat: { ...repeat, createNow: true } }), 400, "one made now needs a due date");
+    // Leave the store as the export check below expects it.
+    for (const t of tables.tasks.slice(before)) await T.deleteTask(db, boss, t.id);
+    for (const x of tables.task_series.slice(seriesBefore)) x.active = false;
+  }
 
   // ---------- export ----------
   eq((await T.exportTasks(db, asha)).length, tables.tasks.filter((t) => t.assignee_id === asha.id).length, "staff export only their own");

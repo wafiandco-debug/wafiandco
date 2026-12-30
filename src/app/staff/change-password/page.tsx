@@ -39,10 +39,10 @@ export default function ChangePasswordPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center px-6">
+    <div className="staff-photo flex min-h-screen items-center justify-center px-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-sm rounded-2xl border border-navy/10 bg-white p-8 shadow-sm"
+        className="staff-appear w-full max-w-sm rounded-2xl border border-white/20 bg-white p-8 shadow-2xl"
       >
         <h1 className="font-serif text-2xl text-navy">Choose a new password</h1>
         <p className="mt-1 text-sm text-navy/60">

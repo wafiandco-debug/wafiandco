@@ -7,15 +7,21 @@ import {
   cleanItems,
   cleanNotes,
   cleanText,
-  dueDateFor,
+  FREQUENCIES,
+  comingPeriods,
+  creationDate,
+  dueDateOf,
+  duePeriods,
+  isFrequency,
+  periodStart,
+  shiftPeriod,
+  startingPeriod,
   formatDate,
   groupChain,
   groupPath,
   isDate,
   isSuper,
   isUuid,
-  monthOf,
-  periodsAfter,
   todayIST,
   toRole,
   type Board,
@@ -24,6 +30,8 @@ import {
   type Me,
   type Person,
   type Preset,
+  type Repeat,
+  type Schedule,
   type TaskDetail,
   type TaskSummary,
 } from "./rules";
@@ -96,7 +104,7 @@ async function loadPresets(db: SupabaseClient): Promise<Preset[]> {
   return rows.map((p) => ({ id: p.id, groupId: p.group_id, name: p.name, items: cleanItems(p.items) }));
 }
 
-function summary(t: Row): TaskSummary {
+function summary(t: Row, series?: Row): TaskSummary {
   const items: Row[] = t.task_checklist_items ?? [];
   return {
     id: t.id,
@@ -108,23 +116,24 @@ function summary(t: Row): TaskSummary {
     dueDate: t.due_date,
     status: t.status,
     completedAt: t.completed_at,
-    monthly: t.series_id !== null,
+    repeat: t.series_id ? (series ? scheduleOf(series).frequency : "monthly") : null,
     done: items.filter((i) => i.done).length,
     total: items.length,
   };
 }
 
-function detail(t: Row, repeating: boolean): TaskDetail {
+function detail(t: Row, series?: Row): TaskDetail {
   const items = [...(t.task_checklist_items as Row[])].sort((a, b) => a.position - b.position);
   const events = [...(t.task_events as Row[])].sort((a, b) => a.id - b.id);
   return {
-    ...summary(t),
+    ...summary(t, series),
     notes: t.notes,
     presetName: t.preset_name,
     createdBy: t.created_by_name,
     createdAt: t.created_at,
     completedBy: t.completed_by_name,
-    repeating,
+    repeating: Boolean(series?.active),
+    schedule: series ? scheduleOf(series) : null,
     items: items.map((i) => ({ id: i.id, label: i.label, done: i.done, doneBy: i.done_by_name, doneAt: i.done_at })),
     history: events.map((e) => ({ id: e.id, who: e.actor_name, kind: e.kind, detail: e.detail, at: e.created_at })),
   };
@@ -152,16 +161,27 @@ async function insertTask(db: SupabaseClient, row: Row, items: string[]): Promis
   return id;
 }
 
-/** Makes this month's copy of every active monthly task that doesn't have one. */
-export async function generateMonthly(db: SupabaseClient, today = todayIST()) {
+/** The schedule of a stored series. Old rows have no frequency: they are monthly, made on day 1. */
+const scheduleOf = (s: Row): Schedule => ({
+  frequency: isFrequency(s.frequency) ? s.frequency : "monthly",
+  createMonth: s.create_month ?? 1,
+  createDay: s.create_day ?? 1,
+  dueMonth: s.due_month ?? 1,
+  dueDay: s.due_day,
+});
+
+/** Makes the copies that have become due. Returns the ids of the new tasks. */
+export async function generateRepeats(db: SupabaseClient, today = todayIST()): Promise<string[]> {
   const series = check(await db.from("task_series").select("*").eq("active", true)) as Row[];
-  const current = monthOf(today);
-  const due = series.filter((s) => s.last_period < current);
-  if (!due.length) return;
+  const due = series
+    .map((s) => ({ s, schedule: scheduleOf(s), periods: duePeriods(s.last_period, scheduleOf(s), today) }))
+    .filter((d) => d.periods.length);
+  if (!due.length) return [];
   const active = new Set((await loadPeople(db)).filter((p) => p.active).map((p) => p.id));
-  for (const s of due) {
+  const made: string[] = [];
+  for (const { s, schedule, periods } of due) {
     const assignee = active.has(s.assignee_id) ? s.assignee_id : null;
-    for (const period of periodsAfter(s.last_period, current)) {
+    for (const period of periods) {
       const id = await insertTask(
         db,
         {
@@ -172,18 +192,26 @@ export async function generateMonthly(db: SupabaseClient, today = todayIST()) {
           group_id: s.group_id,
           preset_name: s.preset_name,
           assignee_id: assignee,
-          created_by_name: "Monthly repeat",
-          due_date: dueDateFor(period, s.due_day),
+          created_by_name: "Repeating task",
+          due_date: dueDateOf(period, schedule),
           series_id: s.id,
           period,
         },
         cleanItems(s.items)
       );
-      if (id) await addEvent(db, id, "Monthly repeat", "created");
+      if (id) {
+        await addEvent(db, id, "Repeating task", "created");
+        made.push(id);
+      }
     }
-    check(await db.from("task_series").update({ last_period: current }).eq("id", s.id).lt("last_period", current));
+    const last = periods[periods.length - 1];
+    check(await db.from("task_series").update({ last_period: last }).eq("id", s.id).lt("last_period", last));
   }
+  return made;
 }
+
+const loadSeries = (db: SupabaseClient) =>
+  readAll((from, to) => db.from("task_series").select("*").order("created_at").order("id").range(from, to));
 
 const LIST_COLUMNS = "*, task_checklist_items(done)";
 const FULL_COLUMNS = "*, task_checklist_items(*), task_events(*)";
@@ -213,13 +241,14 @@ async function recentTransfers(db: SupabaseClient): Promise<Board["transfers"]> 
   }));
 }
 
-export async function loadBoard(db: SupabaseClient, me: Me): Promise<Board> {
-  // Runs first, so this month's repeating tasks appear in the lists below.
-  await generateMonthly(db);
+export async function loadBoard(db: SupabaseClient, me: Me, onCreated?: (ids: string[]) => void): Promise<Board> {
+  // Runs first, so repeating tasks that are due appear in the lists below.
+  const created = await generateRepeats(db);
+  if (created.length) onCreated?.(created);
   const mine = !canManage(me.role);
 
   // Everything else is read at the same time, not one after another.
-  const [open, completed, transfers, people, groups, presets] = await Promise.all([
+  const [open, completed, transfers, people, groups, presets, series] = await Promise.all([
     readAll((from, to) => {
       let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "open");
       if (mine) q = q.eq("assignee_id", me.id);
@@ -234,9 +263,29 @@ export async function loadBoard(db: SupabaseClient, me: Me): Promise<Board> {
     loadPeople(db),
     loadGroups(db),
     mine ? Promise.resolve([] as Board["presets"]) : loadPresets(db),
+    loadSeries(db),
   ]);
 
-  return { me, today: todayIST(), tasks: [...open, ...completed].map(summary), people, groups, presets, transfers };
+  const byId = new Map(series.map((x) => [x.id, x]));
+  const repeats: Repeat[] = mine
+    ? []
+    : series
+        .filter((x) => x.active)
+        .map((x) => {
+          const schedule = scheduleOf(x);
+          return {
+            ...schedule,
+            id: x.id,
+            title: x.title,
+            clientName: x.client_name,
+            assigneeId: x.assignee_id,
+            nextDate: creationDate(comingPeriods(x.last_period, schedule, 1)[0], schedule),
+          };
+        })
+        .sort((a, b) => a.nextDate.localeCompare(b.nextDate) || a.title.localeCompare(b.title));
+
+  const tasks = [...open, ...completed].map((t) => summary(t, byId.get(t.series_id)));
+  return { me, today: todayIST(), tasks, people, groups, presets, transfers, repeats };
 }
 
 // Loads a task the person is allowed to open. Someone else's task looks the
@@ -250,16 +299,15 @@ async function findTask(db: SupabaseClient, me: Me, id: string): Promise<Row> {
 
 export async function getTask(db: SupabaseClient, me: Me, id: string) {
   const t = await findTask(db, me, id);
-  const [repeating, people, groups] = await Promise.all([
+  const [series, people, groups] = await Promise.all([
     (async () => {
-      if (!t.series_id) return false;
-      const series = check(await db.from("task_series").select("active").eq("id", t.series_id).maybeSingle()) as Row;
-      return Boolean(series?.active);
+      if (!t.series_id) return undefined;
+      return (check(await db.from("task_series").select("*").eq("id", t.series_id).maybeSingle()) as Row) ?? undefined;
     })(),
     loadPeople(db),
     loadGroups(db),
   ]);
-  return { me, task: detail(t, repeating), people, groups };
+  return { me, task: detail(t, series), people, groups };
 }
 
 async function activePerson(db: SupabaseClient, id: unknown): Promise<Person> {
@@ -284,14 +332,61 @@ async function clientFields(db: SupabaseClient, code: unknown) {
   return { client_name: c.name as string, client_code: c.client_code as string };
 }
 
-export async function createTask(db: SupabaseClient, me: Me, body: Row) {
+export const REPEAT_SETUP_MESSAGE =
+  "This repeat option isn't set up yet. Run supabase/task-manager-4.sql in the Supabase SQL Editor.";
+
+// Columns the fourth script adds. A plain monthly schedule made on day 1 is
+// what the older table already means, so it can be saved without them.
+const allScheduleColumns = (s: Schedule) => ({
+  frequency: s.frequency,
+  create_month: s.createMonth,
+  create_day: s.createDay,
+  due_month: s.dueMonth,
+  due_day: s.dueDay,
+});
+const scheduleColumns = (s: Schedule) =>
+  s.frequency === "monthly" && s.createDay === 1 ? { due_day: s.dueDay } : allScheduleColumns(s);
+
+function checkScheduleWrite<T>(res: { data: T; error: { code?: string; message: string } | null }) {
+  // A column the fourth script adds is missing.
+  if (["PGRST204", "42703"].includes(res.error?.code ?? "")) throw new TaskError(503, REPEAT_SETUP_MESSAGE);
+  return check(res);
+}
+
+function cleanSchedule(raw: Row): Schedule {
+  const frequency: unknown = raw?.frequency;
+  if (!isFrequency(frequency)) throw new TaskError(400, "Choose how often the task repeats.");
+  const { unit, months } = FREQUENCIES[frequency];
+  const whole = (v: unknown, max: number, message: string) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > max) throw new TaskError(400, message);
+    return n;
+  };
+  const month = (v: unknown) => (months === 1 ? 1 : whole(v, months, `Choose a month within the ${unit}.`));
+  return {
+    frequency,
+    createMonth: month(raw.createMonth),
+    createDay: whole(raw.createDay, 31, "The creation day must be from 1 to 31."),
+    dueMonth: month(raw.dueMonth),
+    dueDay: whole(raw.dueDay, 31, "The due day must be from 1 to 31."),
+  };
+}
+
+export async function createTask(db: SupabaseClient, me: Me, body: Row, today = todayIST()) {
   requireManager(me);
   const title = cleanText(body?.title, 200);
   if (!title) throw new TaskError(400, "Enter a task title.");
-  const dueDate = body?.dueDate || null;
+  // A page left open from before sends "monthly": the same as monthly, made on day 1.
+  const legacy = !body?.repeat && body?.monthly === true;
+  const createNow = !body?.repeat || body.repeat.createNow !== false;
+  const dueDate = createNow ? body?.dueDate || null : null;
   if (dueDate && !isDate(dueDate)) throw new TaskError(400, "Enter a valid due date.");
-  const monthly = body?.monthly === true;
-  if (monthly && !dueDate) throw new TaskError(400, "A monthly task needs a due date.");
+  if ((legacy || body?.repeat) && createNow && !dueDate) throw new TaskError(400, "A repeating task needs a due date.");
+  const schedule = body?.repeat
+    ? cleanSchedule(body.repeat)
+    : legacy
+      ? cleanSchedule({ frequency: "monthly", createDay: 1, dueDay: Number(dueDate.slice(8)) })
+      : null;
 
   const assignee = await activePerson(db, body?.assigneeId);
   const shared = {
@@ -305,30 +400,59 @@ export async function createTask(db: SupabaseClient, me: Me, body: Row) {
   const items = cleanItems(body?.items);
 
   let seriesId: string | null = null;
-  if (monthly) {
-    const s = check(
+  let period: string | null = null;
+  if (schedule) {
+    if (createNow) period = periodStart(legacy ? dueDate : today, schedule.frequency);
+    const last = period ?? startingPeriod(schedule, today);
+    const s = checkScheduleWrite(
       await db
         .from("task_series")
-        .insert({ ...shared, items, due_day: Number(dueDate.slice(8)), last_period: monthOf(dueDate) })
+        .insert({ ...shared, items, ...scheduleColumns(schedule), last_period: last })
         .select("id")
         .single()
     ) as Row;
     seriesId = s.id;
+    // Nothing to add yet: the first copy is made on the next creation day.
+    if (!createNow) return { id: "", next: creationDate(shiftPeriod(last, schedule.frequency, 1), schedule) };
   }
 
   let id: string | null;
   try {
-    id = await insertTask(
-      db,
-      { ...shared, due_date: dueDate, created_by_name: me.name, series_id: seriesId, period: monthly ? monthOf(dueDate) : null },
-      items
-    );
+    id = await insertTask(db, { ...shared, due_date: dueDate, created_by_name: me.name, series_id: seriesId, period }, items);
   } catch (err) {
     if (seriesId) await db.from("task_series").delete().eq("id", seriesId);
     throw err;
   }
   await addEvent(db, id!, me.name, "created", `Assigned to ${assignee.name}`);
   return { id: id! };
+}
+
+/** Changes or stops a repeating schedule. Tasks already made are left alone. */
+export async function repeatAction(db: SupabaseClient, me: Me, body: Row, today = todayIST()) {
+  requireManager(me);
+  if (!isUuid(body?.id)) throw new TaskError(404, "That repeating task no longer exists.");
+  const s = check(await db.from("task_series").select("*").eq("id", body.id).maybeSingle()) as Row;
+  if (!s || !s.active) throw new TaskError(404, "That repeating task no longer exists.");
+
+  if (body?.action === "stop") {
+    check(await db.from("task_series").update({ active: false }).eq("id", s.id));
+  } else if (body?.action === "edit") {
+    const schedule = cleanSchedule(body);
+    // If this period has had its copy, the next one comes next period.
+    // If not, it is made on the new creation day (at once if that has passed).
+    const current = periodStart(today, schedule.frequency);
+    const last = s.last_period >= current ? current : shiftPeriod(current, schedule.frequency, -1);
+    checkScheduleWrite(
+      await db
+        .from("task_series")
+        .update({ ...allScheduleColumns(schedule), last_period: last })
+        .eq("id", s.id)
+        .select("id")
+    );
+  } else {
+    throw new TaskError(400, "Unknown action.");
+  }
+  return { ok: true };
 }
 
 export async function updateTask(db: SupabaseClient, me: Me, id: string, body: Row) {
@@ -348,7 +472,7 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
     requireManager(me);
     if (!t.series_id) throw new TaskError(400, "This task doesn't repeat.");
     check(await db.from("task_series").update({ active: false }).eq("id", t.series_id));
-    await addEvent(db, id, me.name, "edited", "Stopped the monthly repeat");
+    await addEvent(db, id, me.name, "edited", "Stopped repeating");
     return getTask(db, me, id);
   }
 
@@ -511,8 +635,9 @@ export async function exportTasks(db: SupabaseClient, me: Me): Promise<ExportRow
   });
   const people = new Map((await loadPeople(db)).map((p) => [p.id, p.name]));
   const groups = await loadGroups(db);
+  const series = new Map((await loadSeries(db)).map((s) => [s.id, s]));
   return rows.map((t) => ({
-    ...detail(t, false),
+    ...detail(t, series.get(t.series_id)),
     groupName: groupPath(groups, t.group_id),
     assigneeName: people.get(t.assignee_id) ?? "Unassigned",
   }));

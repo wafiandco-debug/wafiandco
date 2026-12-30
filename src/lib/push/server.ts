@@ -125,6 +125,12 @@ export async function notifyAssignee(db: SupabaseClient, me: Me, taskId: string)
   }
 }
 
+/** Tells people about copies the repeat schedule has just made for them. */
+export async function notifyRepeats(db: SupabaseClient, taskIds: string[]) {
+  const nobody: Me = { id: "", name: "a repeating schedule", role: "staff" };
+  for (const id of taskIds) await notifyAssignee(db, nobody, id);
+}
+
 /** Open tasks of the signed-in person, for the pop-up inside the staff area. */
 export async function myAssignments(db: SupabaseClient, me: Me) {
   const rows = check(

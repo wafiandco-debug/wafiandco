@@ -1,13 +1,18 @@
 import { after } from "next/server";
-import { notifyAssignee } from "@/lib/push/server";
+import { notifyAssignee, notifyRepeats } from "@/lib/push/server";
 import { asStaff } from "@/lib/tasks/route";
 import { createTask, loadBoard } from "@/lib/tasks/server";
 
-export const GET = (req: Request) => asStaff(req, (db, me) => loadBoard(db, me));
+export const GET = (req: Request) =>
+  asStaff(req, (db, me) =>
+    // Opening the list can make a repeating task that has become due.
+    loadBoard(db, me, (ids) => after(() => notifyRepeats(db, ids)))
+  );
 export const POST = (req: Request) =>
   asStaff(req, async (db, me, body) => {
     const created = await createTask(db, me, body);
     // Sent after the reply, so saving the task isn't held up.
-    after(() => notifyAssignee(db, me, created.id));
+    const { id } = created;
+    if (id) after(() => notifyAssignee(db, me, id));
     return created;
   });

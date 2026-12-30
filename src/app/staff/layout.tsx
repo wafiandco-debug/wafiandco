@@ -8,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function StaffRootLayout({ children }: { children: ReactNode }) {
-  return <div className="relative min-h-screen bg-[#f4f2ed]">{children}</div>;
+  return (
+    <div className="staff relative isolate min-h-screen bg-[#f4f2ed]">
+      <div className="staff-wallpaper" aria-hidden="true" />
+      {children}
+    </div>
+  );
 }

@@ -7,6 +7,7 @@ import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
 import ItemsEditor from "./ItemsEditor";
+import ScheduleFields, { NEW_SCHEDULE, toSchedule } from "./ScheduleFields";
 
 // New task. Picking a checklist copies its items in, so they can be changed
 // for this one task without touching the preset.
@@ -26,7 +27,9 @@ export default function TaskForm({
   const [items, setItems] = useState<string[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
   const [dueDate, setDueDate] = useState("");
-  const [monthly, setMonthly] = useState(false);
+  const [repeats, setRepeats] = useState(false);
+  const [schedule, setSchedule] = useState(NEW_SCHEDULE);
+  const [createNow, setCreateNow] = useState(true);
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -50,6 +53,8 @@ export default function TaskForm({
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    const repeat = repeats ? toSchedule(schedule) : null;
+    if (repeats && !repeat) return setError("Check the creation day and the due day.");
     setBusy(true);
     setError("");
     try {
@@ -61,11 +66,11 @@ export default function TaskForm({
         presetName: chosen?.name ?? "",
         items,
         assigneeId,
-        dueDate,
-        monthly,
+        dueDate: repeats && !createNow ? "" : dueDate,
+        repeat: repeat && { ...repeat, createNow },
         notes,
       });
-      if (assigneeId === board.me.id) markSeen(board.me.id, created.id);
+      if (created.id && assigneeId === board.me.id) markSeen(board.me.id, created.id);
       onDone();
     } catch (err) {
       setError((err as Error).message);
@@ -123,15 +128,28 @@ export default function TaskForm({
             ))}
         </select>
       </label>
-      <div className="text-sm font-medium text-navy">
-        <label>
-          Due date
-          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required={monthly} className={INPUT} />
+      {repeats && !createNow ? (
+        <p className="self-end text-sm text-navy/60">The first one is made on the next creation day.</p>
+      ) : (
+        <label className="text-sm font-medium text-navy">
+          {repeats ? "Due date of the one made now" : "Due date"}
+          <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} required={repeats} className={INPUT} />
         </label>
-        <label className="mt-2 flex items-center gap-2 font-normal">
-          <input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} className="h-4 w-4 accent-saffron" />
-          Repeat every month on this date
+      )}
+      <div className="rounded-xl border border-navy/10 bg-navy/[0.02] p-4 sm:col-span-2">
+        <label className="flex items-center gap-2 text-sm font-medium text-navy">
+          <input type="checkbox" checked={repeats} onChange={(e) => setRepeats(e.target.checked)} className="h-4 w-4 accent-saffron" />
+          Repeat this task
         </label>
+        {repeats && (
+          <div className="staff-appear mt-3 space-y-3">
+            <ScheduleFields value={schedule} onChange={setSchedule} today={board.today} hasThisPeriod={createNow} />
+            <label className="flex items-center gap-2 text-sm text-navy">
+              <input type="checkbox" checked={createNow} onChange={(e) => setCreateNow(e.target.checked)} className="h-4 w-4 accent-saffron" />
+              Also create one now
+            </label>
+          </div>
+        )}
       </div>
       <div className="sm:col-span-2">
         <p className="mb-2 text-sm font-medium text-navy">

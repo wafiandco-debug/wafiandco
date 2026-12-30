@@ -6,6 +6,7 @@ import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import { buildTaskWorkbook } from "@/lib/tasks/exportXlsx";
 import {
   bucketOf,
+  FREQUENCIES,
   canManage,
   formatDate,
   formatDateTime,
@@ -18,6 +19,7 @@ import {
   type TaskSummary,
 } from "@/lib/tasks/rules";
 import { call } from "./api";
+import RepeatList from "./RepeatList";
 import TaskForm from "./TaskForm";
 
 export default function TaskBoard() {
@@ -120,7 +122,7 @@ export default function TaskBoard() {
           </span>
         </span>
         <span className="flex shrink-0 flex-wrap items-center gap-2 text-xs">
-          {t.monthly && <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-sky-800">Monthly</span>}
+          {t.repeat && <span className="rounded-full bg-sky-100 px-2.5 py-0.5 text-sky-800">{FREQUENCIES[t.repeat].label}</span>}
           {t.total > 0 && (
             <span className={`rounded-full px-2.5 py-0.5 ${t.done === t.total ? "bg-emerald-100 text-emerald-700" : "bg-navy/5 text-navy/70"}`}>
               {t.done}/{t.total} ticked
@@ -189,6 +191,8 @@ export default function TaskBoard() {
         </details>
       )}
 
+      {manager && board.repeats.length > 0 && <RepeatList board={board} onChanged={load} />}
+
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <div className="flex rounded-full border border-navy/15 bg-white p-1 text-sm">
           {(["open", "completed"] as const).map((v) => (
@@ -239,7 +243,7 @@ export default function TaskBoard() {
       {sections.map(
         (s) =>
           s.list.length > 0 && (
-            <section key={s.name} className="mt-6">
+            <section key={`${view}-${s.name}`} className="staff-appear mt-6">
               <h2 className={`font-serif text-lg ${s.tone}`}>
                 {s.name} ({s.list.length})
               </h2>

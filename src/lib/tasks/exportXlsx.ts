@@ -1,5 +1,5 @@
 import { isoToSerial, writeXlsx, type CellInput, type WSheet } from "@/lib/gst/writeXlsx";
-import { formatDateTime, todayIST, type ExportRow } from "./rules";
+import { describeSchedule, formatDateTime, todayIST, type ExportRow } from "./rules";
 
 // The Excel backup: one sheet each for tasks, checklist items and history.
 export function buildTaskWorkbook(tasks: ExportRow[], preparedBy: string): Uint8Array {
@@ -21,12 +21,12 @@ export function buildTaskWorkbook(tasks: ExportRow[], preparedBy: string): Uint8
     [
       sheet(
         "Tasks",
-        ["Ref", "Task", "Client", "Group", "Checklist", "Assigned to", "Due date", "Status", "Ticked", "Monthly", "Notes", "Created by", "Completed by", "Completed on"],
-        [10, 34, 26, 16, 18, 20, 13, 11, 9, 9, 40, 18, 18, 16],
+        ["Ref", "Task", "Client", "Group", "Checklist", "Assigned to", "Due date", "Status", "Ticked", "Repeats", "Notes", "Created by", "Completed by", "Completed on"],
+        [10, 34, 26, 16, 18, 20, 13, 11, 9, 36, 40, 18, 18, 16],
         tasks.map((t) => [
           ref(t.id), wrap(t.title), wrap(t.clientName), text(t.groupName), text(t.presetName),
           text(t.assigneeName), date(t.dueDate), text(t.status === "completed" ? "Completed" : "Open"),
-          text(`${t.done} of ${t.total}`), text(t.monthly ? "Yes" : ""), wrap(t.notes),
+          text(`${t.done} of ${t.total}`), text(t.schedule ? describeSchedule(t.schedule) : ""), wrap(t.notes),
           text(t.createdBy), text(t.completedBy ?? ""), when(t.completedAt),
         ])
       ),

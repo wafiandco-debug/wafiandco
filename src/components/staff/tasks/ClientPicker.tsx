@@ -112,7 +112,7 @@ export default function ClientPicker({
           onMouseDown={(e) => e.preventDefault()}
           className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-navy/15 bg-white shadow-lg"
         >
-          <ul ref={list} id="client-options" role="listbox" className="max-h-64 overflow-y-auto">
+          <ul ref={list} id="client-options" role="listbox" className="staff-appear max-h-64 overflow-y-auto">
             {matches.map((c, i) => (
               <li key={c.code} role="option" aria-selected={c.code === value.code}>
                 <button
