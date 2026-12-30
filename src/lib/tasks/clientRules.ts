@@ -23,6 +23,30 @@ export const CONSTITUTIONS = [
   "Others",
 ];
 
+export type ClientSort = "code" | "name" | "constitution" | "year";
+
+/** How the Clients page is sorted and filtered. Empty filters match everything. */
+export interface ClientView {
+  sort: ClientSort;
+  dir: "asc" | "desc";
+  code: string;
+  name: string;
+  constitution: string;
+  year: string;
+}
+
+/** Client IDs are issued in order, so the highest ID is the newest client. */
+export const NEWEST_FIRST: ClientView = { sort: "code", dir: "desc", code: "", name: "", constitution: "", year: "" };
+
+/** The filter value for "nothing recorded". */
+export const NOT_SET = "(not set)";
+
+/** The values present in the list, to fill the filter drop-downs. */
+export interface ClientFacets {
+  years: string[];
+  constitutions: string[];
+}
+
 export const PAGE_SIZE = 50;
 export const IMPORT_BATCH = 500;
 

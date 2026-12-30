@@ -1,16 +1,20 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import { readWorkbookFile } from "@/lib/gst/readWorkbook";
 import { writeXlsx, type CellInput } from "@/lib/gst/writeXlsx";
 import {
   CONSTITUTIONS,
   IMPORT_BATCH,
+  NEWEST_FIRST,
   PAGE_SIZE,
   parseClientSheets,
   type Client,
+  type ClientFacets,
+  type ClientSort,
+  type ClientView,
   type ParsedClients,
 } from "@/lib/tasks/clientRules";
 import { todayIST } from "@/lib/tasks/rules";
@@ -19,6 +23,24 @@ import { call } from "./api";
 const HEADINGS = ["Client ID", "Client Name", "Constitution", "Year of Joining"];
 const EMPTY = { code: "", name: "", constitution: "", joinedYear: "" };
 
+const COLUMNS: { key: ClientSort; label: string }[] = [
+  { key: "code", label: HEADINGS[0] },
+  { key: "name", label: HEADINGS[1] },
+  { key: "constitution", label: HEADINGS[2] },
+  { key: "year", label: HEADINGS[3] },
+];
+
+const SORTS: { value: string; label: string }[] = [
+  { value: "code:desc", label: "Newest first (Client ID)" },
+  { value: "code:asc", label: "Oldest first (Client ID)" },
+  { value: "name:asc", label: "Name, A to Z" },
+  { value: "name:desc", label: "Name, Z to A" },
+  { value: "constitution:asc", label: "Constitution, A to Z" },
+  { value: "constitution:desc", label: "Constitution, Z to A" },
+  { value: "year:desc", label: "Year of joining, latest first" },
+  { value: "year:asc", label: "Year of joining, earliest first" },
+];
+
 function download(name: string, rows: CellInput[][]) {
   const bytes = writeXlsx([
     {
@@ -26,6 +48,8 @@ function download(name: string, rows: CellInput[][]) {
       colWidths: [16, 46, 28, 18],
       rows: [HEADINGS.map((v) => ({ v, s: "header" as const })), ...rows],
       freeze: { rows: 1 },
+      // Excel's own sort and filter buttons on the headings.
+      ...(rows.length ? { autoFilter: `A1:D${rows.length + 1}` } : {}),
     },
   ]);
   const url = URL.createObjectURL(
@@ -42,7 +66,9 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
   const [clients, setClients] = useState<Client[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(0);
-  const [search, setSearch] = useState("");
+  const [view, setView] = useState<ClientView>(NEWEST_FIRST);
+  const [facets, setFacets] = useState<ClientFacets>({ years: [], constitutions: [] });
+  const latest = useRef(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -52,18 +78,35 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
   const [progress, setProgress] = useState("");
 
   const load = useCallback(async () => {
+    // A slow reply to an earlier choice must not replace a later one.
+    const ticket = ++latest.current;
     try {
       const data = await call<{ clients: Client[]; total: number }>(
-        `/api/staff/clients?q=${encodeURIComponent(search)}&page=${page}`
+        `/api/staff/clients?${new URLSearchParams({ ...view, page: String(page) })}`
       );
+      if (ticket !== latest.current) return;
       setClients(data.clients);
       setTotal(data.total);
       setError("");
     } catch (err) {
+      if (ticket !== latest.current) return;
       setError((err as Error).message);
     }
     setLoading(false);
-  }, [search, page]);
+  }, [view, page]);
+
+  const loadFacets = useCallback(async () => {
+    try {
+      setFacets(await call<ClientFacets>("/api/staff/clients?facets=1"));
+    } catch {
+      // The list still works without the drop-down choices.
+    }
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    loadFacets();
+  }, [loadFacets]);
 
   useEffect(() => {
     // Waits for a pause in typing before searching.
@@ -77,7 +120,7 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
     setNotice("");
     try {
       setNotice(await work());
-      await load();
+      await Promise.all([load(), loadFacets()]);
       return true;
     } catch (err) {
       setError((err as Error).message);
@@ -162,6 +205,37 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
     className: INPUT,
   });
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const filtered = Boolean(view.code || view.name || view.constitution || view.year);
+
+  // Any change of sort or filter starts again from the first page.
+  function change(next: Partial<ClientView>) {
+    setView((v) => ({ ...v, ...next }));
+    setPage(0);
+  }
+  const clearFilters = () => change({ code: "", name: "", constitution: "", year: "" });
+
+  // One filter control per column, used under the headings and, on phones,
+  // above the table.
+  function filter(key: ClientSort, label: string) {
+    const common = {
+      "aria-label": `Filter by ${label}`,
+      className: `${INPUT} !mt-0 !w-full !px-2 !py-1.5 text-sm font-normal normal-case tracking-normal`,
+    };
+    if (key === "code" || key === "name") {
+      return <input {...common} placeholder={key === "code" ? "ID contains" : "Name contains"} value={view[key]} onChange={(e) => change({ [key]: e.target.value })} />;
+    }
+    const options = key === "year" ? facets.years : facets.constitutions;
+    return (
+      <select {...common} value={view[key]} onChange={(e) => change({ [key]: e.target.value })}>
+        <option value="">{key === "year" ? "All years" : "All constitutions"}</option>
+        {options.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+    );
+  }
 
   return (
     <div>
@@ -281,34 +355,73 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
         </form>
       )}
 
-      <input
-        aria-label="Search clients"
-        placeholder="Search by name or Client ID"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(0);
-        }}
-        className={`${INPUT} mt-5 !w-full !py-2 text-sm sm:!w-80`}
-      />
+      <div className="mt-5 flex flex-wrap items-end gap-3">
+        <label className="w-full text-sm font-medium text-navy sm:w-64">
+          Sort
+          <select
+            value={`${view.sort}:${view.dir}`}
+            onChange={(e) => {
+              const [sort, dir] = e.target.value.split(":") as [ClientSort, ClientView["dir"]];
+              change({ sort, dir });
+            }}
+            className={`${INPUT} !py-2 text-sm`}
+          >
+            {SORTS.map((o) => (
+              <option key={o.value} value={o.value}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {filtered && (
+          <button type="button" className={`${BTN_QUIET} staff-appear`} onClick={clearFilters}>
+            Clear filters
+          </button>
+        )}
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:hidden">
+        {COLUMNS.map((c) => (
+          <div key={c.key}>{filter(c.key, c.label)}</div>
+        ))}
+      </div>
 
       <div className="mt-3 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="border-b border-navy/10 text-xs uppercase tracking-wider text-navy/50">
             <tr>
-              {HEADINGS.map((h) => (
-                <th key={h} className="px-4 py-3">
-                  {h}
+              {COLUMNS.map((c) => {
+                const sorted = view.sort === c.key;
+                return (
+                  <th key={c.key} className="px-4 pt-3 pb-2" aria-sort={sorted ? (view.dir === "asc" ? "ascending" : "descending") : "none"}>
+                    <button
+                      type="button"
+                      className={`flex items-center gap-1 font-semibold uppercase tracking-wider hover:text-saffron ${sorted ? "text-navy" : ""}`}
+                      // A second press on the same heading reverses it.
+                      onClick={() => change({ sort: c.key, dir: sorted ? (view.dir === "asc" ? "desc" : "asc") : c.key === "year" || c.key === "code" ? "desc" : "asc" })}
+                    >
+                      {c.label}
+                      <span aria-hidden="true">{sorted ? (view.dir === "asc" ? "▲" : "▼") : "↕"}</span>
+                    </button>
+                  </th>
+                );
+              })}
+              <th className="px-4 pt-3 pb-2">Actions</th>
+            </tr>
+            <tr className="hidden sm:table-row">
+              {COLUMNS.map((c) => (
+                <th key={c.key} className="px-4 pb-3">
+                  {filter(c.key, c.label)}
                 </th>
               ))}
-              <th className="px-4 py-3">Actions</th>
+              <th className="px-4 pb-3" />
             </tr>
           </thead>
           <tbody>
             {clients.length === 0 && (
               <tr>
                 <td colSpan={5} className="px-4 py-6 text-navy/50">
-                  {loading ? "Loading…" : search ? "No client matches." : "No clients yet."}
+                  {loading ? "Loading…" : filtered ? "No client matches these filters." : "No clients yet."}
                 </td>
               </tr>
             )}
@@ -358,7 +471,10 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-navy/60">
-        <span>{total.toLocaleString("en-IN")} client{total === 1 ? "" : "s"}</span>
+        <span>
+          {total.toLocaleString("en-IN")} client{total === 1 ? "" : "s"}
+          {filtered ? " match" + (total === 1 ? "es" : "") : ""}
+        </span>
         <span className="flex items-center gap-3">
           <button type="button" className={BTN_QUIET} disabled={page === 0} onClick={() => setPage((p) => p - 1)}>
             Previous

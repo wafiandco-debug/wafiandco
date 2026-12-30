@@ -1,7 +1,7 @@
 // Tests for the task rules, permissions and monthly repeat. Runs against a
 // small in-memory stand-in for the database, so it needs no Supabase.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cleanClient, normaliseConstitution, parseClientSheets, parseYear } from "../src/lib/tasks/clientRules";
+import { cleanClient, normaliseConstitution, parseClientSheets, parseYear, NEWEST_FIRST } from "../src/lib/tasks/clientRules";
 import * as C from "../src/lib/tasks/clients";
 import { createECDH } from "node:crypto";
 import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
@@ -66,7 +66,7 @@ function fakeDb() {
 
   function from(table: string) {
     const filters: ((r: Row) => boolean)[] = [];
-    const orders: [string, boolean][] = [];
+    const orders: [string, boolean, boolean][] = [];
     let op: "select" | "insert" | "update" | "delete" | "upsert" = "select";
     let conflict = "";
     let counting = false;
@@ -107,8 +107,13 @@ function fakeDb() {
         }
         return { data: null, error: null };
       }
-      for (const [col, asc] of [...orders].reverse()) {
-        rows = [...rows].sort((a, b) => (a[col] === b[col] ? 0 : (a[col] ?? "~") > (b[col] ?? "~") === asc ? 1 : -1));
+      for (const [col, asc, nullsFirst] of [...orders].reverse()) {
+        rows = [...rows].sort((a, b) => {
+          if (a[col] === b[col]) return 0;
+          const [aNull, bNull] = [a[col] === null || a[col] === undefined, b[col] === null || b[col] === undefined];
+          if (aNull || bNull) return aNull === bNull ? 0 : aNull === nullsFirst ? -1 : 1;
+          return a[col] > b[col] === asc ? 1 : -1;
+        });
       }
       const count = counting ? rows.length : null;
       if (slice) rows = rows.slice(slice[0], slice[1] + 1);
@@ -137,7 +142,10 @@ function fakeDb() {
       lt: (c: string, v: any) => (filters.push((r) => r[c] < v), q),
       gte: (c: string, v: any) => (filters.push((r) => r[c] >= v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
-      order: (c: string, o?: { ascending?: boolean }) => (orders.push([c, o?.ascending !== false]), q),
+      // As in Postgres, empty values come first when descending unless told otherwise.
+      order: (c: string, o?: { ascending?: boolean; nullsFirst?: boolean }) => (orders.push([c, o?.ascending !== false, o?.nullsFirst ?? o?.ascending === false]), q),
+      ilike: (c: string, v: string) => (filters.push((r) => String(r[c]).toLowerCase().includes(v.replace(/%/g, "").toLowerCase())), q),
+      is: (c: string, v: unknown) => (filters.push((r) => (r[c] ?? null) === v), q),
       range: (a: number, b: number) => ((slice = [a, b]), q),
       single: () => ((one = "single"), q),
       maybeSingle: () => ((one = "maybe"), q),
@@ -364,6 +372,31 @@ async function main() {
   await rejects((async () => C.deleteClient(cl.db, lead, { code: "A1" }))(), 403, "manager cannot delete a client");
   await C.deleteClient(cl.db, owner, { code: "Z9" });
   eq((await C.allClients(cl.db, lead)).clients.length, 121, "export has everyone");
+
+  // ---------- sorting and filtering ----------
+  cl.tables.clients.length = 0;
+  for (const [client_code, name, constitution, joined_year] of [
+    ["2025-26/002", "Beta", "LLP", 2025],
+    ["2026-27/001", "Delta", "Partnership Firm", 2026],
+    ["2026-27/002", "Alpha", "LLP", 2026],
+    ["2024-25/001", "Gamma", "", 2024],
+    ["OFFICE", "Office work", "", null],
+  ] as const) cl.tables.clients.push({ client_code, name, constitution, joined_year });
+  const names = async (view: object) => (await C.searchClients(cl.db, lead, "", 0, view)).clients.map((c) => c.name);
+  eq(await names({ sort: "year", dir: "desc" }), ["Alpha", "Delta", "Beta", "Gamma", "Office work"], "newest first, no year at the bottom");
+  eq(await names({ sort: "year", dir: "asc" }), ["Gamma", "Beta", "Delta", "Alpha", "Office work"], "oldest first, no year still at the bottom");
+  eq(await names({}), ["Alpha", "Beta", "Delta", "Gamma", "Office work"], "the picker stays by name");
+  eq(await names({ sort: "nonsense" }), await names({}), "an unknown sort falls back to name");
+  eq(await names({ sort: "code", dir: "desc" }), ["Office work", "Alpha", "Delta", "Beta", "Gamma"], "by ID");
+  eq(await names({ constitution: "LLP", sort: "year", dir: "desc" }), ["Alpha", "Beta"], "filter by constitution");
+  eq(await names({ year: "2026", name: "del" }), ["Delta"], "two filters together");
+  eq(await names({ code: "2026-27", sort: "name" }), ["Alpha", "Delta"], "filter by ID");
+  eq(await names({ constitution: "(not set)" }), ["Gamma", "Office work"], "nothing recorded");
+  eq(await names({ year: "(not set)" }), ["Office work"], "no year");
+  eq(await C.clientFacets(cl.db, lead), { years: ["2026", "2025", "2024", "(not set)"], constitutions: ["LLP", "Partnership Firm", "(not set)"] }, "filter choices");
+  eq((await C.allClients(cl.db, lead)).clients.map((c) => c.name), ["Office work", "Alpha", "Delta", "Beta", "Gamma"], "export is newest ID first");
+  eq(await names(NEWEST_FIRST), ["Office work", "Alpha", "Delta", "Beta", "Gamma"], "the page opens newest ID first (letters sort above numbers)");
+  await rejects((async () => C.clientFacets(cl.db, junior))(), 403, "staff cannot read the filter choices");
 
   // ---------- sub-groups ----------
   const add = async (name: string, parentId?: string) => (await T.checklistAction(cl.db, lead, { action: "add-group", name, parentId })).groups.find((x) => x.name === name && x.parentId === (parentId ?? null))!;

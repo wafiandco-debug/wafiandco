@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { IMPORT_BATCH, PAGE_SIZE, cleanClient, type Client } from "./clientRules";
+import { IMPORT_BATCH, NOT_SET, PAGE_SIZE, cleanClient, type Client, type ClientFacets, type ClientView } from "./clientRules";
 import { cleanText, isSuper, type Me } from "./rules";
 import { TaskError, check, readAll, requireManager } from "./server";
 
@@ -34,16 +34,44 @@ async function guard<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** One page of clients, searched by ID or name. */
-export function searchClients(db: SupabaseClient, me: Me, q: string, page: number) {
+// These characters have a special meaning in the search filters.
+const searchTerm = (v: unknown) => cleanText(v, 100).replace(/[,()%*\\"]/g, " ").trim();
+
+// The columns each sort goes by, in turn. Every one ends on the ID, so that
+// pages never overlap.
+const SORT_COLUMNS = {
+  code: ["client_code"],
+  name: ["name", "client_code"],
+  constitution: ["constitution", "name", "client_code"],
+  year: ["joined_year", "client_code"],
+} as const;
+
+/**
+ * One page of clients. `q` searches ID or name, `view` sorts and filters by
+ * column. Without a sort the list is by name, as the client picker shows it.
+ */
+export function searchClients(db: SupabaseClient, me: Me, q: string, page: number, view: Partial<ClientView> = {}) {
   requireManager(me);
   return guard(async () => {
-    // These characters have a special meaning in the search filter.
-    const term = cleanText(q, 100).replace(/[,()%*\\"]/g, " ").trim();
+    const term = searchTerm(q);
     const from = Math.max(0, Math.floor(page) || 0) * PAGE_SIZE;
     let query = db.from("clients").select("*", { count: "exact" });
     if (term) query = query.or(`client_code.ilike.%${term}%,name.ilike.%${term}%`);
-    const res = await query.order("name").order("client_code").range(from, from + PAGE_SIZE - 1);
+    const code = searchTerm(view.code);
+    if (code) query = query.ilike("client_code", `%${code}%`);
+    const name = searchTerm(view.name);
+    if (name) query = query.ilike("name", `%${name}%`);
+    const constitution = cleanText(view.constitution, 60);
+    if (constitution) query = query.eq("constitution", constitution === NOT_SET ? "" : constitution);
+    const year = cleanText(view.year, 10);
+    if (year === NOT_SET) query = query.is("joined_year", null);
+    else if (/^\d{4}$/.test(year)) query = query.eq("joined_year", Number(year));
+
+    const columns = SORT_COLUMNS[view.sort && Object.hasOwn(SORT_COLUMNS, view.sort) ? view.sort : "name"];
+    const ascending = view.dir !== "desc";
+    // Clients with no year recorded stay at the bottom either way.
+    for (const column of columns) query = query.order(column, { ascending, nullsFirst: false });
+    const res = await query.range(from, from + PAGE_SIZE - 1);
     // Asking for a page past the end is not an error worth showing.
     if (res.error?.code === "PGRST103") return { clients: [] as Client[], total: 0 };
     return { clients: (check(res) as Row[]).map(fromRow), total: res.count ?? 0 };
@@ -121,9 +149,32 @@ export function deleteClient(db: SupabaseClient, me: Me, body: Row) {
   });
 }
 
+/** Every client, newest first, for the Excel export. */
 export function allClients(db: SupabaseClient, me: Me) {
   requireManager(me);
   return guard(async () => ({
-    clients: (await readAll((from, to) => db.from("clients").select("*").order("client_code").range(from, to))).map(fromRow),
+    clients: (
+      await readAll((from, to) =>
+        db
+          .from("clients")
+          .select("*")
+          .order("client_code", { ascending: false })
+          .range(from, to)
+      )
+    ).map(fromRow),
   }));
+}
+
+export function clientFacets(db: SupabaseClient, me: Me): Promise<ClientFacets> {
+  requireManager(me);
+  return guard(async () => {
+    const rows = await readAll((from, to) => db.from("clients").select("constitution, joined_year").order("client_code").range(from, to));
+    const years = [...new Set(rows.map((r) => (r.joined_year === null ? NOT_SET : String(r.joined_year))))];
+    const constitutions = [...new Set(rows.map((r) => r.constitution || NOT_SET))];
+    return {
+      // "(not set)" goes last in both lists.
+      years: years.sort((a, b) => (a === NOT_SET ? 1 : b === NOT_SET ? -1 : b.localeCompare(a))),
+      constitutions: constitutions.sort((a, b) => (a === NOT_SET ? 1 : b === NOT_SET ? -1 : a.localeCompare(b))),
+    };
+  });
 }
