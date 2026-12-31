@@ -68,6 +68,12 @@ export default async function StaffDashboardPage() {
             completed.
           </p>
         </Link>
+        <Link href="/staff/dsc" className={`${CARD} mt-4 block transition-colors hover:border-saffron`}>
+          <h3 className="font-serif text-lg text-navy">DSC Register</h3>
+          <p className="mt-1 text-sm text-navy/70">
+            Which digital signature tokens are in the office and which are out, with expiry dates.
+          </p>
+        </Link>
         <Link
           href="/staff/gst-tools"
           className={`${CARD} mt-4 block transition-colors hover:border-saffron`}

@@ -9,6 +9,7 @@ import StaffLogoutButton from "@/components/staff/StaffLogoutButton";
 const links = [
   { label: "Dashboard", href: "/staff" },
   { label: "Tasks", href: "/staff/tasks" },
+  { label: "DSC", href: "/staff/dsc" },
   { label: "GST Tools", href: "/staff/gst-tools" },
   { label: "Profile", href: "/staff/profile" },
 ];

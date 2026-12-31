@@ -13,11 +13,16 @@ export default function ClientPicker({
   value,
   onChange,
   keep,
+  optional,
+  label = "Client",
 }: {
   value: ClientChoice;
   onChange: (v: ClientChoice) => void;
   /** A name already on the task that isn't in the list, which may stay as it is. */
   keep?: string;
+  /** Lets the field be left empty, or hold a name that isn't in the list. */
+  optional?: boolean;
+  label?: string;
 }) {
   const [matches, setMatches] = useState<Client[]>([]);
   const [total, setTotal] = useState(0);
@@ -31,7 +36,7 @@ export default function ClientPicker({
 
   // Once a client is picked, reopening shows the whole list again.
   const term = value.code ? "" : value.name.trim();
-  const accepted = Boolean(value.code) || Boolean(keep && value.name === keep);
+  const accepted = optional || Boolean(value.code) || Boolean(keep && value.name === keep);
 
   useEffect(() => {
     // Stops the form being saved until a client has been picked.
@@ -84,17 +89,17 @@ export default function ClientPicker({
   return (
     <div className="relative text-sm font-medium text-navy">
       <label>
-        Client
+        {label}
         <input
           ref={input}
-          required
+          required={!optional}
           maxLength={200}
           value={value.name}
           autoComplete="off"
           role="combobox"
           aria-expanded={open}
           aria-controls="client-options"
-          placeholder="Choose a client"
+          placeholder={optional ? "Client list, or type a name" : "Choose a client"}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
           onBlur={() => setOpen(false)}
