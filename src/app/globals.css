@@ -711,10 +711,10 @@ body:has(.staff) .site-bg-photo {
     translate 0.3s cubic-bezier(0.2, 0.7, 0.3, 1),
     scale 0.15s ease;
 }
-/* Tiles are 98% solid, a trace of the wallpaper showing. One that opens something
+/* Tiles are 50% see-through, so the wallpaper shows. One that opens something
    turns solid under the cursor or keyboard. Menus and pop-ups stay solid. */
 .staff :is(.staff-card, .staff-tile) {
-  background-color: color-mix(in srgb, var(--color-white) 98%, transparent);
+  background-color: color-mix(in srgb, var(--color-white) 50%, transparent);
 }
 .staff .staff-card:is(a, :has(a[href])):hover,
 .staff a.staff-card:focus-visible,
