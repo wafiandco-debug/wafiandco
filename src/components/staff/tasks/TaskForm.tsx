@@ -2,10 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { ROLE_LABELS, groupOptions, groupPath, isWithin, type Board } from "@/lib/tasks/rules";
+import { ROLE_LABELS, type Board } from "@/lib/tasks/rules";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
+import GroupPicker from "./GroupPicker";
 import ItemsEditor from "./ItemsEditor";
 import ScheduleFields, { NEW_SCHEDULE, toSchedule } from "./ScheduleFields";
 
@@ -34,14 +35,17 @@ export default function TaskForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Checklists of the chosen group and everything inside it.
-  const presets = board.presets.filter((p) => groupId && isWithin(board.groups, p.groupId, groupId));
+  // Only the checklists of the sub-group picked, not of everything around it.
+  const presets = board.presets.filter((p) => p.groupId === groupId);
   const chosen = board.presets.find((p) => p.id === presetId);
-  // Shows where inside the chosen group each checklist sits.
-  const label = (p: (typeof presets)[number]) => {
-    const inner = groupPath(board.groups, p.groupId).slice(groupPath(board.groups, groupId).length).replace(/^ › /, "");
-    return inner ? `${inner} › ${p.name}` : p.name;
-  };
+  const split = board.groups.some((g) => g.parentId === groupId);
+  const noChecklist = !groupId
+    ? "Choose a group first"
+    : presets.length
+      ? "No preset"
+      : split
+        ? "Choose a sub-group first"
+        : "No checklist here yet";
 
   function choosePreset(id: string) {
     setPresetId(id);
@@ -81,31 +85,27 @@ export default function TaskForm({
   return (
     <form onSubmit={submit} className={`${CARD} grid gap-4 sm:grid-cols-2`}>
       <h2 className="font-serif text-lg text-navy sm:col-span-2">New task</h2>
-      <label className="text-sm font-medium text-navy">
-        Group
-        <select
-          value={groupId}
-          onChange={(e) => {
-            setGroupId(e.target.value);
-            choosePreset("");
-          }}
-          className={INPUT}
-        >
-          <option value="">No group</option>
-          {groupOptions(board.groups).map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.path}
-            </option>
-          ))}
-        </select>
-      </label>
+      <GroupPicker
+        groups={board.groups}
+        value={groupId}
+        onChange={(id) => {
+          setGroupId(id);
+          // Drop the old checklist's items, but keep any typed by hand.
+          if (presetId) choosePreset("");
+        }}
+      />
       <label className="text-sm font-medium text-navy">
         Checklist
-        <select value={presetId} onChange={(e) => choosePreset(e.target.value)} disabled={!groupId} className={INPUT}>
-          <option value="">{groupId && !presets.length ? "No checklist in this group yet" : "No preset"}</option>
+        <select
+          value={presetId}
+          onChange={(e) => choosePreset(e.target.value)}
+          disabled={!presets.length}
+          className={`${INPUT} disabled:bg-navy/5 disabled:text-navy/40`}
+        >
+          <option value="">{noChecklist}</option>
           {presets.map((p) => (
             <option key={p.id} value={p.id}>
-              {label(p)}
+              {p.name}
             </option>
           ))}
         </select>

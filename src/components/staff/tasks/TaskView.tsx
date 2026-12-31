@@ -9,7 +9,6 @@ import {
   describeSchedule,
   formatDate,
   formatDateTime,
-  groupOptions,
   groupPath,
   isSuper,
   type Group,
@@ -19,6 +18,7 @@ import {
 } from "@/lib/tasks/rules";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
+import GroupPicker from "./GroupPicker";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
 
 type Data = { me: Me; task: TaskDetail; people: Person[]; groups: Group[] };
@@ -345,17 +345,7 @@ function EditForm({
         <input required maxLength={200} {...bind("title")} />
       </label>
       <ClientPicker value={client} onChange={setClient} keep={task.clientName} />
-      <label className="text-sm font-medium text-navy">
-        Group
-        <select {...bind("groupId")}>
-          <option value="">No group</option>
-          {groupOptions(groups).map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.path}
-            </option>
-          ))}
-        </select>
-      </label>
+      <GroupPicker groups={groups} value={values.groupId} onChange={(groupId) => setValues((v) => ({ ...v, groupId }))} />
       <label className="text-sm font-medium text-navy">
         Due date
         <input type="date" {...bind("dueDate")} />

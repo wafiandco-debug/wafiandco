@@ -290,16 +290,3 @@ export const groupPath = (groups: Group[], id: string | null | undefined) =>
 /** Is `id` the group `ancestorId`, or somewhere inside it? */
 export const isWithin = (groups: Group[], id: string | null, ancestorId: string) =>
   groupChain(groups, id).some((g) => g.id === ancestorId);
-
-/** Every group in tree order, with its full path, for drop-down lists. */
-export function groupOptions(groups: Group[]): { id: string; path: string }[] {
-  const out: { id: string; path: string }[] = [];
-  const walk = (parentId: string | null) => {
-    for (const g of groups.filter((x) => x.parentId === parentId)) {
-      out.push({ id: g.id, path: groupPath(groups, g.id) });
-      walk(g.id);
-    }
-  };
-  walk(null);
-  return out;
-}

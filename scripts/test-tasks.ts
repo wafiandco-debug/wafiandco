@@ -6,7 +6,7 @@ import * as C from "../src/lib/tasks/clients";
 import { createECDH } from "node:crypto";
 import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
-import { groupOptions, groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
+import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -410,7 +410,6 @@ async function main() {
   const all = (await T.loadBoard(cl.db, lead)).groups;
   eq(groupPath(all, company.id), "ROC › Filings › Company", "full path");
   eq([isWithin(all, company.id, roc.id), isWithin(all, roc.id, company.id)], [true, false], "inside a group");
-  eq(groupOptions(all).map((o) => o.path), ["ROC", "ROC › Filings", "ROC › Filings › Company", "ROC › Amendments", "ROC › Amendments › Company"], "tree order");
   await rejects(T.checklistAction(cl.db, lead, { action: "rename-group", id: other.id, name: "Changes" }), 403, "manager cannot rename");
   await rejects(T.checklistAction(cl.db, lead, { action: "delete-group", id: other.id }), 403, "manager cannot delete a group");
   const made = (await T.checklistAction(cl.db, lead, { action: "save-preset", groupId: other.id, name: "New one", items: ["a"] })).presets.find((p) => p.name === "New one")!;

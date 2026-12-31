@@ -10,7 +10,6 @@ import {
   canManage,
   formatDate,
   formatDateTime,
-  groupOptions,
   groupPath,
   isWithin,
   todayIST,
@@ -19,6 +18,7 @@ import {
   type TaskSummary,
 } from "@/lib/tasks/rules";
 import { call } from "./api";
+import GroupPicker from "./GroupPicker";
 import RepeatList from "./RepeatList";
 import TaskForm from "./TaskForm";
 
@@ -225,14 +225,7 @@ export default function TaskBoard() {
             ))}
           </select>
         )}
-        <select aria-label="Filter by group" value={groupId} onChange={(e) => setGroupId(e.target.value)} className={`${INPUT} !mt-0 !w-full !py-2 text-sm sm:!w-44`}>
-          <option value="">All groups</option>
-          {groupOptions(board.groups).map((g) => (
-            <option key={g.id} value={g.id}>
-              {g.path}
-            </option>
-          ))}
-        </select>
+        <GroupPicker groups={board.groups} value={groupId} onChange={setGroupId} filter />
       </div>
 
       {shown.length === 0 && (
