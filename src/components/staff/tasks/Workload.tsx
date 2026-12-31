@@ -12,6 +12,7 @@ const COLUMNS: { key: keyof WorkloadCounts; label: string; tone: string }[] = [
   { key: "open", label: "Open", tone: "text-navy" },
   { key: "overdue", label: "Overdue", tone: "text-red-600" },
   { key: "today", label: "Due today", tone: "text-amber-700" },
+  { key: "client", label: "Waiting for client", tone: "text-sky-800" },
   { key: "checking", label: "Out for checking", tone: "text-navy" },
   { key: "completed", label: "Completed this month", tone: "text-emerald-700" },
 ];
@@ -75,13 +76,13 @@ export default function Workload() {
 
       {data && (
         <>
-          <div className="staff-card mt-5 hidden rounded-2xl border border-navy/10 bg-white md:block">
+          <div className="staff-card mt-5 hidden rounded-2xl border border-navy/10 bg-white lg:block">
             <table className="w-full text-left text-sm">
               <thead>
                 <tr className="border-b border-navy/10 text-xs uppercase tracking-wide text-navy/50">
                   <th className="px-4 py-3 font-semibold">Person</th>
                   {COLUMNS.map((c) => (
-                    <th key={c.key} className="w-28 px-3 py-3 text-center font-semibold">
+                    <th key={c.key} className="w-28 px-2 py-3 text-center font-semibold">
                       {c.label}
                     </th>
                   ))}
@@ -112,7 +113,7 @@ export default function Workload() {
             </table>
           </div>
 
-          <ul className="staff-stagger mt-5 space-y-3 md:hidden">
+          <ul className="staff-stagger mt-5 space-y-3 lg:hidden">
             {data.rows.map((r) => (
               <li key={r.id ?? "none"} className={`${CARD} !p-4`}>
                 {person(r)}

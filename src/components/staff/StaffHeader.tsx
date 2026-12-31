@@ -39,7 +39,7 @@ export default function StaffHeader({
   return (
     <header className="sticky top-0 z-50 border-b border-navy/10 bg-white/95 backdrop-blur">
       <div className="h-[3px] bg-gradient-brand" />
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-6 px-6 py-3 sm:py-2">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-6 py-3 sm:py-2 lg:gap-6">
         <Link href="/staff" className="flex shrink-0 items-center transition-transform duration-300 hover:scale-[1.03]" onClick={() => setOpen(false)}>
           <Image
             src="/wafi-logo.png"
@@ -47,7 +47,7 @@ export default function StaffHeader({
             width={532}
             height={130}
             priority
-            className="h-[60px] w-auto sm:h-[80px]"
+            className="h-[52px] w-auto min-[360px]:h-[60px] sm:h-[80px]"
           />
         </Link>
 

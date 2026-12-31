@@ -133,7 +133,7 @@ const tickState = (i: Row): TickState => ({
 
 export const tickStates = (t: Row) => ((t.task_checklist_items ?? []) as Row[]).map(tickState).sort((a, b) => a.position - b.position);
 
-function summary(t: Row, series: Row | undefined, viewer: Viewer | null, inList = true): TaskSummary {
+export function summary(t: Row, series: Row | undefined, viewer: Viewer | null, inList = true): TaskSummary {
   const items = tickStates(t);
   return {
     id: t.id,
@@ -149,6 +149,7 @@ function summary(t: Row, series: Row | undefined, viewer: Viewer | null, inList 
     done: items.filter((i) => i.done).length,
     total: items.length,
     workerId: t.worker_id ?? null,
+    waitingClient: t.status === "open" && t.waiting_since ? { since: t.waiting_since, note: t.waiting_note ?? "" } : null,
     waitingFor: viewer && t.status === "open" ? waitingRole(items, t.assignee_id, viewer.people) : null,
     undo: viewer && t.status === "open" ? undoFor(viewer.me, items, t.assignee_id, viewer.people, inList) : null,
   };
@@ -406,6 +407,9 @@ async function allocate(db: SupabaseClient, me: Me, id: string, before: TickStat
   onHandOff?.({ moved, waiting });
 }
 
+export const WAITING_SETUP_MESSAGE =
+  "Marking a task as waiting for the client isn't set up yet. Run supabase/task-manager-6.sql in the Supabase SQL Editor.";
+
 export const CHECKER_SETUP_MESSAGE =
   "Choosing who ticks an item isn't set up yet. Run supabase/task-manager-5.sql in the Supabase SQL Editor.";
 
@@ -649,6 +653,24 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
     return getTask(db, me, id);
   }
 
+  if (action === "wait-client" || action === "client-received") {
+    if (!holding) throw new TaskError(403, withOther);
+    // The columns arrive with the sixth script.
+    if (!("waiting_since" in t)) throw new TaskError(503, WAITING_SETUP_MESSAGE);
+    if (action === "wait-client") {
+      const note = cleanText(body?.note, 200);
+      if (!note) throw new TaskError(400, "Type what is pending from the client.");
+      check(await db.from("tasks").update({ waiting_since: t.waiting_since ?? todayIST(), waiting_note: note }).eq("id", id));
+      await addEvent(db, id, me.name, "marked waiting for client", note);
+    } else {
+      if (!t.waiting_since) throw new TaskError(400, "This task isn't waiting for the client.");
+      const days = Math.max(0, Math.round((Date.parse(todayIST()) - Date.parse(t.waiting_since)) / 86400000));
+      check(await db.from("tasks").update({ waiting_since: null, waiting_note: "" }).eq("id", id));
+      await addEvent(db, id, me.name, "marked received from client", days ? `after ${days} day${days === 1 ? "" : "s"}` : "");
+    }
+    return getTask(db, me, id);
+  }
+
   if (action === "transfer") {
     if (!holding) throw new TaskError(403, withOther);
     const to = await activePerson(db, body?.toId);
@@ -680,7 +702,12 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
     check(
       await db
         .from("tasks")
-        .update({ status: "completed", completed_at: new Date().toISOString(), completed_by_name: me.name })
+        .update({
+          status: "completed",
+          completed_at: new Date().toISOString(),
+          completed_by_name: me.name,
+          ...(t.waiting_since ? { waiting_since: null, waiting_note: "" } : {}),
+        })
         .eq("id", id)
     );
     await addEvent(db, id, me.name, "completed");

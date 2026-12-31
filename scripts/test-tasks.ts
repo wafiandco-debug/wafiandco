@@ -12,6 +12,8 @@ import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
 import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, taskSections, type TaskSummary, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
+import { loadClientPage } from "../src/lib/tasks/clientPage";
+import { dscPayload, expiringDscs, sendReminders, tasksPayload } from "../src/lib/push/reminders";
 import { countWorkload, type WorkloadTask } from "../src/lib/tasks/workload";
 import * as D from "../src/lib/dsc/server";
 import { openPin, sealPin } from "../src/lib/dsc/pin";
@@ -47,7 +49,7 @@ const stamp = () => new Date(++clock).toISOString();
 function fakeDb() {
   const tables: Record<string, Row[]> = {
     staff_profiles: [], task_groups: [], checklist_presets: [], task_series: [],
-    tasks: [], task_checklist_items: [], task_events: [], clients: [], push_subscriptions: [], dsc_register: [], staff_activity: [],
+    tasks: [], task_checklist_items: [], task_events: [], clients: [], push_subscriptions: [], dsc_register: [], staff_activity: [], reminder_log: [],
   };
   const defaults: Record<string, () => Row> = {
     task_groups: () => ({ id: uid(), parent_id: null, created_at: stamp() }),
@@ -61,13 +63,13 @@ function fakeDb() {
     task_series: () => ({ id: uid(), active: true }),
     tasks: () => ({
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
-      completed_by_name: null, client_code: null, series_id: null, period: null, worker_id: null, created_at: new Date().toISOString(),
+      completed_by_name: null, client_code: null, series_id: null, period: null, worker_id: null, waiting_since: null, waiting_note: "", created_at: new Date().toISOString(),
     }),
     task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null, done_by_id: null, checker: null }),
     task_events: () => ({ id: ++seq, created_at: new Date().toISOString() }),
   };
   const unique: Record<string, string[]> = {
-    tasks: ["series_id", "period"], task_groups: ["parent_id", "name"], checklist_presets: ["group_id", "name"], clients: ["client_code"], dsc_register: ["dsc_no"],
+    tasks: ["series_id", "period"], task_groups: ["parent_id", "name"], checklist_presets: ["group_id", "name"], clients: ["client_code"], dsc_register: ["dsc_no"], reminder_log: ["key"],
   };
   const clashes = (table: string, row: Row, self?: Row) => {
     const cols = unique[table];
@@ -155,6 +157,7 @@ function fakeDb() {
       eq: (c: string, v: unknown) => (filters.push((r) => r[c] === v), q),
       lt: (c: string, v: any) => (filters.push((r) => r[c] < v), q),
       gte: (c: string, v: any) => (filters.push((r) => r[c] >= v), q),
+      lte: (c: string, v: any) => (filters.push((r) => r[c] !== null && r[c] !== undefined && r[c] <= v), q),
       in: (c: string, v: unknown[]) => (filters.push((r) => v.includes(r[c])), q),
       // As in Postgres, empty values come first when descending unless told otherwise.
       order: (c: string, o?: { ascending?: boolean; nullsFirst?: boolean }) => (orders.push([c, o?.ascending !== false, o?.nullsFirst ?? o?.ascending === false]), q),
@@ -952,6 +955,98 @@ async function main() {
     const { loadWorkload } = await import("../src/lib/tasks/workload");
     const refused = await loadWorkload({} as SupabaseClient, staff).then(() => 0, (e: { status?: number }) => e.status);
     eq(refused, 403, "office staff can't see the team's workload");
+  }
+
+  // ---------- waiting for the client, client page and reminders ----------
+  {
+    const { db, tables } = fakeDb();
+    const boss: Me = { id: uid(), name: "Boss", role: "super_admin" };
+    const clerk: Me = { id: uid(), name: "Clerk", role: "staff" };
+    const other: Me = { id: uid(), name: "Other", role: "staff" };
+    for (const p of [boss, clerk, other]) tables.staff_profiles.push({ user_id: p.id, full_name: p.name, designation: "", role: p.role, active: true });
+    tables.clients.push({ client_code: "2026-27/001", name: "Zed Traders", constitution: "Firm", joined_year: 2026 });
+    const task = (title: string, due: string, more: Row = {}) => {
+      const t: Row = {
+        id: uid(), title, client_name: "Zed Traders", client_code: "2026-27/001", assignee_id: clerk.id, due_date: due, status: "open", notes: "",
+        preset_name: "", group_id: null, series_id: null, worker_id: null, waiting_since: null, waiting_note: "", completed_at: null,
+        created_by_name: "Boss", completed_by_name: null, created_at: stamp(), ...more,
+      };
+      tables.tasks.push(t);
+      return t;
+    };
+    const today = todayIST();
+    const late = task("Late", "2020-01-01");
+    const due = task("Due", today);
+    const old = task("Old", "2020-01-01", { status: "completed", completed_at: stamp() });
+
+    await rejects(T.updateTask(db, other, late.id, { action: "wait-client", note: "x" }), 404, "someone else can't mark it");
+    await rejects(T.updateTask(db, clerk, late.id, { action: "wait-client", note: "  " }), 400, "needs what is pending");
+    await rejects(T.updateTask(db, clerk, late.id, { action: "client-received" }), 400, "nothing to receive yet");
+    const marked = (await T.updateTask(db, clerk, late.id, { action: "wait-client", note: "Bank statements" })) as { task: TaskDetail };
+    eq(marked.task.waitingClient, { since: today, note: "Bank statements" }, "marked with today's date");
+    late.waiting_since = "2026-01-01";
+    await T.updateTask(db, clerk, late.id, { action: "wait-client", note: "Ledger too" });
+    eq([late.waiting_since, late.waiting_note], ["2026-01-01", "Ledger too"], "editing the note keeps the start date");
+    const board = await T.loadBoard(db, clerk);
+    const parts = taskSections(board.tasks.filter((t) => t.status === "open"), clerk, today);
+    eq([parts.client.map((t) => t.title), parts.overdue.length, parts.today.map((t) => t.title)], [["Late"], 0, ["Due"]], "held tasks are listed apart, not as late");
+
+    // Before the sixth script the columns don't exist.
+    const bare = task("Bare", "2030-01-01");
+    delete bare.waiting_since;
+    await rejects(T.updateTask(db, clerk, bare.id, { action: "wait-client", note: "x" }), 503, "says what to run first");
+    tables.tasks.splice(tables.tasks.indexOf(bare), 1);
+
+    await rejects(loadClientPage(db, clerk, "2026-27/001"), 403, "office staff can't open a client page");
+    await rejects(loadClientPage(db, boss, "nope"), 404, "unknown client");
+    tables.dsc_register.push(
+      { id: uid(), dsc_no: "DSC-002", entity_code: "2026-27/001", party_name: "A Partner", status: "OUT", expiry_date: "2026-01-12" },
+      { id: uid(), dsc_no: "DSC-001", entity_code: null, party_name: " zed  traders ", status: "IN", expiry_date: "2026-02-01" },
+      { id: uid(), dsc_no: "DSC-003", entity_code: "2026-27/999", party_name: "Zed Traders", status: "IN", expiry_date: "2030-01-01" }
+    );
+    const page = await loadClientPage(db, boss, "2026-27/001");
+    eq([page.open.map((t) => t.title), page.completed.map((t) => t.title), page.completedTotal], [["Late", "Due"], ["Old"], 1], "the client's tasks");
+    eq(page.dscs.map((d) => d.dscNo), ["DSC-001", "DSC-002"], "the entity's and the client's own DSCs, not another entity's");
+    eq(page.open[0].assigneeName, "Clerk", "who has it");
+
+    const list = expiringDscs(
+      [
+        { id: "a", dscNo: "DSC-1", expiryDate: "2026-01-31" },
+        { id: "b", dscNo: "DSC-2", expiryDate: "2026-01-08" },
+        { id: "c", dscNo: "DSC-3", expiryDate: "2026-02-01" },
+        { id: "d", dscNo: "DSC-4", expiryDate: "2025-12-31" },
+        { id: "e", dscNo: "DSC-5", expiryDate: null },
+      ],
+      "2026-01-01"
+    );
+    eq(list.map((d) => [d.dscNo, d.days, d.stage]), [["DSC-2", 7, 7], ["DSC-1", 30, 30]], "within 30 days, then within 7");
+    eq([dscPayload(list).title, dscPayload(list).body], ["2 DSCs are expiring", "DSC-2 expires in 7 days\nDSC-1 expires in 30 days"], "DSC numbers only");
+    eq(tasksPayload([{ dueDate: "2025-12-01", waiting: false }, { dueDate: "2026-01-01", waiting: false }, { dueDate: "2025-12-01", waiting: true }], "2026-01-01")?.body, "1 overdue, 1 due today\n1 waiting for the client", "morning summary");
+    eq(tasksPayload([{ dueDate: "2025-12-01", waiting: true }, { dueDate: "2027-01-01", waiting: false }], "2026-01-01"), null, "nothing of ours to chase");
+
+    const sent: { to: string; title: string; body: string }[] = [];
+    const send = (async (_db: SupabaseClient, to: string, p: { title: string; body: string }) => {
+      sent.push({ to, title: p.title, body: p.body });
+      return { sent: 1, devices: 1, problem: "" };
+    }) as Parameters<typeof sendReminders>[2];
+    await sendReminders(db, "2026-01-10", send);
+    eq(sent.length, 0, "nobody has notifications on");
+    tables.push_subscriptions.push({ user_id: boss.id }, { user_id: clerk.id });
+    task("Morning", "2026-01-10");
+    await sendReminders(db, "2026-01-10", send);
+    eq(sent.map((x) => [x.to === boss.id ? "boss" : "clerk", x.title]), [["boss", "2 DSCs are expiring"], ["clerk", "Your tasks today"]], "DSCs to managers, tasks to whoever has them");
+    eq(sent[1].body, "1 due today\n1 waiting for the client", "held tasks are not chased");
+    eq(sent.some((x) => /Zed|Partner|Bank|Ledger/.test(x.body)), false, "no client or party names on a lock screen");
+    await sendReminders(db, "2026-01-10", send);
+    eq(sent.length, 2, "not sent twice in a day");
+    await sendReminders(db, "2026-01-11", send);
+    eq(sent.slice(2).map((x) => x.title), ["Your tasks today"], "next morning: tasks again, DSCs already told");
+
+    const done = (await T.updateTask(db, clerk, late.id, { action: "complete" })) as { task: TaskDetail };
+    eq([done.task.status, late.waiting_since, late.waiting_note], ["completed", null, ""], "finishing clears the mark");
+
+    const rows = countWorkload([{ assigneeId: clerk.id, workerId: null, dueDate: "2020-01-01", status: "open", waiting: true }], [{ id: clerk.id, name: "Clerk", role: "staff", active: true }], today);
+    eq([rows[0].open, rows[0].overdue, rows[0].client], [1, 0, 1], "workload keeps client delays apart");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

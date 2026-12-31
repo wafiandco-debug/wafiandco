@@ -68,6 +68,8 @@ export interface TaskSummary {
   total: number;
   /** Who prepares the task, while it is with someone else for their step. */
   workerId: string | null;
+  /** Set while the task is held up for something from the client. */
+  waitingClient: { since: string; note: string } | null;
   /** Set while the next step is for anyone in a position the holder isn't in. */
   waitingFor: CheckerRole | null;
   /** The latest tick, when the signed-in person may take it back. */
@@ -252,11 +254,13 @@ export function bucketOf(dueDate: string | null, today: string): Bucket {
 export function taskSections(tasks: TaskSummary[], me: Me, today: string) {
   // A step that anyone in your position may tick, on a task someone else holds.
   const isForMe = (t: TaskSummary) => t.waitingFor === me.role && t.assigneeId !== me.id;
+  // Held up by the client, so not counted as late by us.
+  const isHeld = (t: TaskSummary) => !isForMe(t) && Boolean(t.waitingClient);
   // Yours to prepare, but waiting on someone else's step.
   const isAway = (t: TaskSummary) =>
-    !isForMe(t) && ((t.workerId === me.id && t.assigneeId !== me.id) || (t.assigneeId === me.id && t.waitingFor !== null));
-  const due = (bucket: Bucket) => tasks.filter((t) => !isForMe(t) && !isAway(t) && bucketOf(t.dueDate, today) === bucket);
-  return { forMe: tasks.filter(isForMe), overdue: due("overdue"), today: due("today"), upcoming: due("upcoming"), away: tasks.filter(isAway), isAway };
+    !isForMe(t) && !isHeld(t) && ((t.workerId === me.id && t.assigneeId !== me.id) || (t.assigneeId === me.id && t.waitingFor !== null));
+  const due = (bucket: Bucket) => tasks.filter((t) => !isForMe(t) && !isHeld(t) && !isAway(t) && bucketOf(t.dueDate, today) === bucket);
+  return { forMe: tasks.filter(isForMe), overdue: due("overdue"), today: due("today"), upcoming: due("upcoming"), client: tasks.filter(isHeld), away: tasks.filter(isAway), isAway };
 }
 
 export function formatDate(iso: string | null): string {

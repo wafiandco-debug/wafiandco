@@ -39,7 +39,7 @@ export default function TaskBoard() {
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(false);
   const [undoing, setUndoing] = useState("");
-  const [focus, setFocus] = useState<"" | "overdue" | "today" | "check">("");
+  const [focus, setFocus] = useState<"" | "overdue" | "today" | "check" | "client">("");
 
   const load = useCallback(async () => {
     try {
@@ -62,7 +62,7 @@ export default function TaskBoard() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (q) setSearch(q);
     const due = params.get("due");
-    if (due === "overdue" || due === "today" || due === "check") setFocus(due);
+    if (due === "overdue" || due === "today" || due === "check" || due === "client") setFocus(due);
     // Team workload links here for one person's tasks.
     const person = params.get("person");
     if (person) setPersonId(person);
@@ -101,6 +101,7 @@ export default function TaskBoard() {
           { key: "overdue", name: "Overdue", tone: "text-red-600", list: own(split.overdue) },
           { key: "today", name: "Due today", tone: "text-amber-700", list: own(split.today) },
           { key: "upcoming", name: "Upcoming", tone: "text-navy", list: own(split.upcoming) },
+          { key: "client", name: "Waiting for client", tone: "text-sky-800", list: own(split.client) },
           { key: "away", name: "With someone else for checking", tone: "text-navy/70", list: own(split.away) },
         ].filter((s) => !focus || s.key === focus);
   const nothing = sections.every((s) => !s.list.length);
@@ -157,6 +158,11 @@ export default function TaskBoard() {
               .filter(Boolean)
               .join(" · ")}
           </span>
+          {t.waitingClient && (
+            <span className="mt-1 block break-words text-xs text-sky-800">
+              Waiting for client since {formatDate(t.waitingClient.since)} · {t.waitingClient.note}
+            </span>
+          )}
           {t.total > 0 && (
             <span aria-hidden="true" className="mt-1.5 block h-1.5 w-40 max-w-full overflow-hidden rounded-full bg-navy/10">
               <span className={`staff-progress block h-full rounded-full ${t.done === t.total ? "bg-emerald-600" : "bg-gradient-brand"}`} style={{ width: `${(t.done / t.total) * 100}%` }} />
@@ -322,7 +328,7 @@ export default function TaskBoard() {
 
       {focus && view === "open" && (
         <p className="mt-4 flex flex-wrap items-center gap-x-3 text-sm text-navy/70">
-          <span>Showing only {focus === "check" ? "tasks waiting for your check" : focus === "today" ? "your tasks due today" : "your overdue tasks"}.</span>
+          <span>Showing only {focus === "client" ? "your tasks waiting for the client" : focus === "check" ? "tasks waiting for your check" : focus === "today" ? "your tasks due today" : "your overdue tasks"}.</span>
           <button type="button" className="font-medium text-navy underline underline-offset-2 hover:text-saffron" onClick={() => setFocus("")}>
             Show all
           </button>

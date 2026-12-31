@@ -7,6 +7,8 @@ export interface WorkloadTask {
   workerId: string | null;
   dueDate: string | null;
   status: "open" | "completed";
+  /** Held up for something from the client. */
+  waiting?: boolean;
 }
 
 export interface WorkloadCounts {
@@ -17,6 +19,8 @@ export interface WorkloadCounts {
   checking: number;
   /** Finished this month. */
   completed: number;
+  /** Open, but held up by the client; not counted as overdue or due today. */
+  client: number;
 }
 
 export interface WorkloadRow extends WorkloadCounts {
@@ -31,7 +35,7 @@ export interface Workload {
   rows: WorkloadRow[];
 }
 
-const none = (): WorkloadCounts => ({ open: 0, overdue: 0, today: 0, checking: 0, completed: 0 });
+const none = (): WorkloadCounts => ({ open: 0, overdue: 0, today: 0, checking: 0, completed: 0, client: 0 });
 
 /**
  * Counts per person. An open task counts for whoever holds it now; a finished
@@ -57,8 +61,9 @@ export function countWorkload(
     }
     const holder = of(t.assigneeId);
     holder.open++;
-    if (t.dueDate && t.dueDate < today) holder.overdue++;
-    if (t.dueDate === today) holder.today++;
+    if (t.waiting) holder.client++;
+    else if (t.dueDate && t.dueDate < today) holder.overdue++;
+    else if (t.dueDate === today) holder.today++;
     if (t.workerId && t.workerId !== t.assigneeId) of(t.workerId).checking++;
   }
 
@@ -80,7 +85,8 @@ export async function loadWorkload(db: SupabaseClient, me: Me, onCreated?: (ids:
   if (created.length) onCreated?.(created);
   const today = todayIST();
   const monthStart = new Date(`${today.slice(0, 7)}-01T00:00:00+05:30`).toISOString();
-  const columns = "id, assignee_id, worker_id, due_date, status";
+  // "*" so this also works before the waiting columns exist.
+  const columns = "*";
 
   const [people, open, done] = await Promise.all([
     loadPeople(db),
@@ -94,6 +100,7 @@ export async function loadWorkload(db: SupabaseClient, me: Me, onCreated?: (ids:
     workerId: t.worker_id ?? null,
     dueDate: t.due_date,
     status: t.status,
+    waiting: Boolean(t.waiting_since),
   }));
   const month = new Date(`${today}T00:00:00Z`).toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
   return { month, rows: countWorkload(tasks, people, today) };

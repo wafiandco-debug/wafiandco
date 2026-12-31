@@ -428,7 +428,11 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
             {clients.map((c) => (
               <tr key={c.code} className="border-b border-navy/5 last:border-0">
                 <td className="whitespace-nowrap px-4 py-3 text-navy/70">{c.code}</td>
-                <td className="px-4 py-3 font-medium text-navy">{c.name}</td>
+                <td className="px-4 py-3 font-medium text-navy">
+                  <Link href={`/staff/clients/view?code=${encodeURIComponent(c.code)}`} className="underline-offset-2 hover:text-saffron hover:underline">
+                    {c.name}
+                  </Link>
+                </td>
                 <td className="px-4 py-3 text-navy/70">{c.constitution || "—"}</td>
                 <td className="px-4 py-3 text-navy/70">{c.joinedYear ?? "—"}</td>
                 <td className="px-4 py-3">
@@ -443,8 +447,8 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
                     >
                       Edit
                     </button>
-                    <Link href={`/staff/tasks?q=${encodeURIComponent(c.name)}`} className="text-navy hover:text-saffron">
-                      Tasks
+                    <Link href={`/staff/clients/view?code=${encodeURIComponent(c.code)}`} className="text-navy hover:text-saffron">
+                      View
                     </Link>
                     {canDelete && (
                       <button

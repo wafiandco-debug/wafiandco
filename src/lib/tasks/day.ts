@@ -6,7 +6,7 @@ import { loadBoard } from "./server";
 
 export interface Day {
   /** Null when that part could not be read. */
-  tasks: { overdue: number; today: number; check: number } | null;
+  tasks: { overdue: number; today: number; check: number; client: number } | null;
   dsc: { out: number; soon: number; expired: number } | null;
 }
 
@@ -16,7 +16,7 @@ export async function loadDay(db: SupabaseClient, me: Me, onCreated?: (ids: stri
     loadBoard(db, me, onCreated).then((board) => {
       const s = taskSections(board.tasks.filter((t) => t.status === "open"), board.me, board.today);
       const own = (list: typeof board.tasks) => list.filter((t) => t.assigneeId === me.id).length;
-      return { overdue: own(s.overdue), today: own(s.today), check: s.forMe.length };
+      return { overdue: own(s.overdue), today: own(s.today), check: s.forMe.length, client: own(s.client) };
     }),
     listDsc(db).then(({ records, today }) => ({
       out: records.filter((r) => r.status === "OUT").length,

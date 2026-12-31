@@ -33,6 +33,7 @@ export default function DayPanel() {
     { label: "Overdue tasks", value: day?.tasks?.overdue, href: "/staff/tasks?due=overdue", tone: "text-red-600" },
     { label: "Due today", value: day?.tasks?.today, href: "/staff/tasks?due=today", tone: "text-amber-700" },
     { label: "Waiting for your check", value: day?.tasks?.check, href: "/staff/tasks?due=check", tone: "text-navy" },
+    { label: "Waiting for client", value: day?.tasks?.client, href: "/staff/tasks?due=client", tone: "text-sky-800" },
     { label: "DSCs out", value: day?.dsc?.out, href: "/staff/dsc?show=OUT", tone: "text-navy" },
     { label: "DSCs expiring in 30 days", value: day?.dsc?.soon, href: "/staff/dsc?show=soon", tone: "text-amber-700" },
     { label: "DSCs expired", value: day?.dsc?.expired, href: "/staff/dsc?show=expired", tone: "text-red-600" },
@@ -42,7 +43,7 @@ export default function DayPanel() {
     <section>
       <h2 className="font-serif text-xl text-navy">Your day</h2>
       {failed && !day && <p className="mt-2 text-sm text-red-600">The figures couldn&apos;t be loaded.</p>}
-      <div className="staff-stagger mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="staff-stagger mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
         {tiles.map((t) => (
           <Link key={t.label} href={t.href} className={`${CARD} flex min-w-0 flex-col !p-4`}>
             {!day && !failed ? (

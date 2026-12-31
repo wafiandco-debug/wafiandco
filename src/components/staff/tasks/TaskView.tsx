@@ -41,6 +41,7 @@ export default function TaskView({ id }: { id: string }) {
   const [editing, setEditing] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pending, setPending] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -130,7 +131,14 @@ export default function TaskView({ id }: { id: string }) {
         <div className="min-w-0">
           <h1 className="break-words font-serif text-2xl text-navy">{task.title}</h1>
           <p className="mt-1 break-words text-sm text-navy/60">
-            {[task.clientName, group, task.presetName && `Checklist: ${task.presetName}`].filter(Boolean).join(" · ")}
+            {manager && task.clientCode ? (
+              <Link href={`/staff/clients/view?code=${encodeURIComponent(task.clientCode)}`} className="font-medium underline underline-offset-2 hover:text-saffron">
+                {task.clientName}
+              </Link>
+            ) : (
+              task.clientName
+            )}
+            {[group, task.presetName && `Checklist: ${task.presetName}`].filter(Boolean).map((x) => ` · ${x}`)}
           </p>
         </div>
         <span className={`rounded-full px-3 py-1 text-sm font-medium ${open ? "bg-navy/5 text-navy" : "bg-emerald-100 text-emerald-700"}`}>
@@ -168,6 +176,18 @@ export default function TaskView({ id }: { id: string }) {
 
       {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
       {notice && <p role="status" className="staff-appear mt-4 text-sm font-medium text-emerald-700">{notice}</p>}
+      {task.waitingClient && (
+        <div className="staff-appear mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-navy">
+          <span className="min-w-0 break-words">
+            <span className="font-medium">Waiting for the client</span> since {formatDate(task.waitingClient.since)}: {task.waitingClient.note}
+          </span>
+          {holding && (
+            <button type="button" disabled={busy} className={BTN_QUIET} onClick={() => act({ action: "client-received" })}>
+              Received from client
+            </button>
+          )}
+        </div>
+      )}
       {open && !holding && (
         <p className="mt-4 rounded-xl border border-saffron/40 bg-saffron/10 px-4 py-3 text-sm text-navy">
           This is with {holder} now{nextStep ? `, for "${nextStep.label}"` : ""}. You can still take back your own tick.
@@ -290,6 +310,28 @@ export default function TaskView({ id }: { id: string }) {
         </section>
 
         <div className="min-w-0 space-y-6">
+          {open && holding && !task.waitingClient && (
+            <form
+              className={CARD}
+              onSubmit={async (e: FormEvent) => {
+                e.preventDefault();
+                if (pending.trim() && (await act({ action: "wait-client", note: pending }))) setPending("");
+              }}
+            >
+              <h2 className="font-serif text-lg text-navy">Waiting for the client?</h2>
+              <input
+                aria-label="What is pending from the client"
+                placeholder="What is pending, e.g. bank statements"
+                maxLength={200}
+                value={pending}
+                onChange={(e) => setPending(e.target.value)}
+                className={`${INPUT} text-sm`}
+              />
+              <button type="submit" disabled={busy || !pending.trim()} className={`${BTN_QUIET} mt-3`}>
+                Mark as waiting
+              </button>
+            </form>
+          )}
           {open && holding && (
             <form
               className={CARD}
