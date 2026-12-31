@@ -336,7 +336,7 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
       )}
 
       {!records.length ? (
-        <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">
+        <p className="staff-tile rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">
           The register is empty. Add a DSC or upload your list.
         </p>
       ) : (
@@ -382,7 +382,7 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
           </div>
 
           {!shown.length && (
-            <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">Nothing matches.</p>
+            <p className="staff-tile rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">Nothing matches.</p>
           )}
           <ul className="staff-stagger space-y-3 lg:hidden">
             {shown.map((r) => (

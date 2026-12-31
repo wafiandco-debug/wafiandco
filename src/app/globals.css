@@ -707,8 +707,19 @@ body:has(.staff) .site-bg-photo {
   transition:
     box-shadow 0.3s ease,
     border-color 0.3s ease,
+    background-color 0.3s ease,
     translate 0.3s cubic-bezier(0.2, 0.7, 0.3, 1),
     scale 0.15s ease;
+}
+/* Tiles are 80% see-through, so the wallpaper shows. One that opens something
+   turns solid under the cursor or keyboard. Menus and pop-ups stay solid. */
+.staff :is(.staff-card, .staff-tile) {
+  background-color: color-mix(in srgb, var(--color-white) 20%, transparent);
+}
+.staff .staff-card:is(a, :has(a[href])):hover,
+.staff a.staff-card:focus-visible,
+.staff .staff-card:has(a[href]:focus-visible) {
+  background-color: var(--color-white);
 }
 @media (hover: hover) {
   .staff .staff-card:hover {
