@@ -103,13 +103,13 @@ export async function loadPeople(db: SupabaseClient): Promise<Person[]> {
   }));
 }
 
-async function loadGroups(db: SupabaseClient): Promise<Group[]> {
+export async function loadGroups(db: SupabaseClient): Promise<Group[]> {
   // "*" and these sort columns exist both before and after sub-groups are added.
   const rows = check(await db.from("task_groups").select("*").order("created_at").order("name")) as Row[];
   return rows.map((g) => ({ id: g.id, name: g.name, parentId: g.parent_id ?? null }));
 }
 
-async function loadPresets(db: SupabaseClient): Promise<Preset[]> {
+export async function loadPresets(db: SupabaseClient): Promise<Preset[]> {
   const rows = check(await db.from("checklist_presets").select("*").order("created_at").order("name")) as Row[];
   return rows.map((p) => {
     const steps = cleanSteps(p.items, p.checkers);

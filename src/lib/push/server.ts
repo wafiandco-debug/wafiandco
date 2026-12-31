@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendNotification } from "web-push";
-import { canManage, formatDate, waitingRole, type Me } from "@/lib/tasks/rules";
+import { canManage, formatDate, isUuid, waitingRole, type Me } from "@/lib/tasks/rules";
+import { BULK_MAX_ROWS } from "@/lib/tasks/bulkRules";
 import { TaskError, check, loadPeople, tickStates } from "@/lib/tasks/server";
 import { isPushEndpoint, vapidKeys } from "./keys";
 
@@ -143,6 +144,42 @@ export async function notifyTask(db: SupabaseClient, me: Me, taskId: string, who
 
 /** Tells the person a task was given to, unless they gave it to themselves. */
 export const notifyAssignee = (db: SupabaseClient, me: Me, taskId: string) => notifyTask(db, me, taskId, { holder: true, pool: false });
+
+/**
+ * After a bulk upload: each person hears once how many tasks are theirs, instead
+ * of once per task.
+ */
+export async function notifyBulk(db: SupabaseClient, me: Me, taskIds: unknown) {
+  try {
+    const ids = (Array.isArray(taskIds) ? taskIds : []).filter(isUuid).slice(0, BULK_MAX_ROWS);
+    const tasks: Row[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+      const found = await db.from("tasks").select("*, task_checklist_items(*)").in("id", ids.slice(i, i + 100)).eq("status", "open");
+      // Only what this person has just made.
+      tasks.push(...(check(found) as Row[]).filter((t) => t.created_by_name === me.name));
+    }
+    if (!tasks.length) return;
+    const people = await loadPeople(db);
+    for (const person of people) {
+      if (!person.active || person.id === me.id) continue;
+      const mine = tasks.filter((t) => t.assignee_id === person.id);
+      const toCheck = tasks.filter((t) => t.assignee_id !== person.id && waitingRole(tickStates(t), t.assignee_id, people) === person.role);
+      for (const [list, one, many] of [
+        [mine, "New task assigned", "new tasks assigned to you"],
+        [toCheck, "A task is waiting for your check", "tasks are waiting for your check"],
+      ] as const) {
+        if (!list.length) continue;
+        const payload =
+          list.length === 1
+            ? assignmentPayload(list[0] as Parameters<typeof assignmentPayload>[0], me.name, one)
+            : { title: `${list.length} ${many}`, body: `From ${me.name}`, url: "/staff/tasks", tag: `bulk-${list[0].id}` };
+        await sendToUser(db, person.id, payload);
+      }
+    }
+  } catch (err) {
+    console.error("bulk notification failed:", (err as Error).message);
+  }
+}
 
 /** Tells people about copies the repeat schedule has just made for them. */
 export async function notifyRepeats(db: SupabaseClient, taskIds: string[]) {

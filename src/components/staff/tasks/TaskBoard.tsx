@@ -21,6 +21,7 @@ import {
 } from "@/lib/tasks/rules";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
+import BulkTasks from "./BulkTasks";
 import GroupPicker from "./GroupPicker";
 import RepeatList from "./RepeatList";
 import TaskForm from "./TaskForm";
@@ -29,6 +30,7 @@ export default function TaskBoard() {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
+  const [bulk, setBulk] = useState(false);
   const [view, setView] = useState<"open" | "completed">("open");
   const [personId, setPersonId] = useState("");
   const [groupId, setGroupId] = useState("");
@@ -189,8 +191,27 @@ export default function TaskBoard() {
           <button type="button" onClick={exportExcel} disabled={exporting} className={BTN_QUIET}>
             {exporting ? "Preparing…" : "Export to Excel"}
           </button>
+          {manager && !bulk && (
+            <button
+              type="button"
+              onClick={() => {
+                setBulk(true);
+                setAdding(false);
+              }}
+              className={BTN_QUIET}
+            >
+              Bulk upload
+            </button>
+          )}
           {manager && !adding && (
-            <button type="button" onClick={() => setAdding(true)} className={BTN}>
+            <button
+              type="button"
+              onClick={() => {
+                setAdding(true);
+                setBulk(false);
+              }}
+              className={BTN}
+            >
               New task
             </button>
           )}
@@ -198,6 +219,19 @@ export default function TaskBoard() {
       </div>
 
       {error && <p className="mt-3 text-sm text-red-600">{error}</p>}
+
+      {bulk && (
+        <div className="mt-5">
+          <BulkTasks
+            board={board}
+            onClose={() => setBulk(false)}
+            onCreated={() => {
+              setView("open");
+              load();
+            }}
+          />
+        </div>
+      )}
 
       {adding && (
         <div className="mt-5">

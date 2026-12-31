@@ -1,0 +1,319 @@
+// Bulk task upload: reading the sheet and checking every row against what is
+// saved. The upload screen and the server run these same checks.
+import { parseDate } from "@/lib/gst/dates";
+import type { CellInput, WSheet } from "@/lib/gst/writeXlsx";
+import {
+  ROLE_LABELS,
+  cleanNotes,
+  cleanText,
+  effectiveChecker,
+  groupChain,
+  groupPath,
+  isDate,
+  isWithin,
+  type Group,
+  type Person,
+  type Preset,
+} from "./rules";
+
+export const BULK_MAX_ROWS = 500;
+export const BULK_BATCH = 20;
+
+/** One line of the file, as text. */
+export interface BulkRow {
+  row: number;
+  clientCode: string;
+  clientName: string;
+  title: string;
+  group: string;
+  subGroup: string;
+  checklist: string;
+  assignTo: string;
+  dueDate: string;
+  notes: string;
+}
+
+/** The saved data a row is checked against. */
+export interface BulkLists {
+  clients: { code: string; name: string }[];
+  people: Person[];
+  groups: Group[];
+  presets: Preset[];
+  openTasks: { clientCode: string | null; title: string }[];
+}
+
+export interface ReadyTask {
+  title: string;
+  clientCode: string;
+  clientName: string;
+  groupId: string;
+  presetId: string;
+  presetName: string;
+  items: string[];
+  checkers: (string | null)[];
+  assigneeId: string;
+  dueDate: string;
+  notes: string;
+}
+
+export interface CheckedRow {
+  input: BulkRow;
+  errors: string[];
+  warnings: string[];
+  duplicate: boolean;
+  /** Present only when there are no errors. */
+  task?: ReadyTask;
+  /** What was understood, for the preview. */
+  client: string;
+  assignee: string;
+  where: string;
+}
+
+export const BULK_HEADINGS = [
+  "Client ID*",
+  "Client Name",
+  "Task Title",
+  "Group",
+  "Sub-group",
+  "Checklist",
+  "Assign To*",
+  "Due Date (DD-MM-YYYY)",
+  "Notes",
+];
+
+// The template carries the saved names, so they can be copied rather than typed.
+export function bulkTemplate(lists: Pick<BulkLists, "people" | "groups" | "presets" | "clients">): WSheet[] {
+  const list = (name: string, widths: number[], head: string[], rows: string[][]): WSheet => ({
+    name,
+    colWidths: widths,
+    rows: [head.map((v) => ({ v, s: "header" as const })), ...rows.map((r) => r.map((v): CellInput => ({ v, s: "text" })))],
+    freeze: { rows: 1 },
+    ...(rows.length ? { autoFilter: `A1:${String.fromCharCode(64 + head.length)}${rows.length + 1}` } : {}),
+  });
+  const checklists = lists.presets.map((p) => {
+    const [group = "", ...rest] = groupChain(lists.groups, p.groupId).map((g) => g.name);
+    return [group, rest.join(" > "), p.name];
+  });
+  return [
+    list("Tasks", [14, 34, 34, 16, 22, 30, 24, 22, 34], BULK_HEADINGS, []),
+    list("Client list", [16, 50], ["Client ID", "Client Name"], lists.clients.map((c) => [c.code, c.name])),
+    list("Checklists", [18, 30, 46], ["Group", "Sub-group", "Checklist"], checklists.sort((a, b) => a.join().localeCompare(b.join()))),
+    list("Staff", [34, 18], ["Assign To", "Position"], lists.people.filter((p) => p.active).map((p) => [p.name, ROLE_LABELS[p.role]])),
+  ];
+}
+
+type Cell = string | number | boolean | Date | null;
+type Field = Exclude<keyof BulkRow, "row">;
+
+const HEADERS: Record<Field, string[]> = {
+  clientCode: ["client id", "clientid", "client code", "id", "code"],
+  clientName: ["client name", "name of client", "name of the client", "client"],
+  title: ["task title", "title", "task", "task name"],
+  group: ["group"],
+  subGroup: ["sub-group", "sub group", "subgroup"],
+  checklist: ["checklist", "check list", "checklist name"],
+  assignTo: ["assign to", "assigned to", "assignee"],
+  dueDate: ["due date", "due on", "due"],
+  notes: ["notes", "note", "remarks"],
+};
+
+const headingKey = (v: Cell) =>
+  String(v ?? "").toLowerCase().replace(/\(.*?\)/g, " ").replace(/[._*:]/g, " ").replace(/\s+/g, " ").trim();
+
+// Excel hands over dates as dates; they are kept as YYYY-MM-DD.
+function asText(v: Cell, field: Field): string {
+  if (field === "dueDate") {
+    const parsed = parseDate(v as string | number | Date | null);
+    if (parsed.iso) return parsed.iso;
+  }
+  if (v === null || v === undefined) return "";
+  return v instanceof Date ? v.toISOString().slice(0, 10) : String(v);
+}
+
+export function parseBulkSheets(sheets: { rows: Cell[][] }[]): { rows: BulkRow[]; noHeader: boolean } {
+  for (const sheet of sheets) {
+    for (let h = 0; h < Math.min(sheet.rows.length, 20); h++) {
+      const cells = (sheet.rows[h] ?? []).map(headingKey);
+      const col = Object.fromEntries(
+        (Object.keys(HEADERS) as Field[]).map((f) => [f, HEADERS[f].map((n) => cells.indexOf(n)).find((i) => i >= 0) ?? -1])
+      ) as Record<Field, number>;
+      if ((col.clientCode < 0 && col.clientName < 0) || col.assignTo < 0 || (col.title < 0 && col.checklist < 0)) continue;
+
+      const rows: BulkRow[] = [];
+      for (let r = h + 1; r < sheet.rows.length; r++) {
+        const cellsIn = sheet.rows[r] ?? [];
+        const row = { row: r + 1 } as BulkRow;
+        for (const f of Object.keys(HEADERS) as Field[]) row[f] = col[f] < 0 ? "" : asText(cellsIn[col[f]] ?? null, f).trim();
+        if ((Object.keys(HEADERS) as Field[]).some((f) => row[f])) rows.push(row);
+      }
+      return { rows, noHeader: false };
+    }
+  }
+  return { rows: [], noHeader: true };
+}
+
+/** Rows as received by the server: text only, whatever was sent. */
+export function cleanBulkRows(raw: unknown): BulkRow[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.map((r) => {
+    const x = (r ?? {}) as Record<string, unknown>;
+    return {
+      row: Number(x.row) || 0,
+      clientCode: cleanText(x.clientCode, 100),
+      clientName: cleanText(x.clientName, 200),
+      title: cleanText(x.title, 200),
+      group: cleanText(x.group, 200),
+      subGroup: cleanText(x.subGroup, 200),
+      checklist: cleanText(x.checklist, 200),
+      assignTo: cleanText(x.assignTo, 200),
+      dueDate: cleanText(x.dueDate, 40),
+      notes: cleanNotes(x.notes),
+    };
+  });
+}
+
+// Spacing, capitals and punctuation don't count when names are compared.
+const same = (v: string) =>
+  v.toLowerCase().replace(/&/g, "and").replace(/[^\p{L}\p{N}]/gu, "") || v.toLowerCase().trim();
+const clientKey = (v: string) => same(v.replace(/^\s*m\/s\.?\s*/i, ""));
+const personKey = (v: string) => same(v.replace(/^\s*ca[\s.]+/i, ""));
+
+function groupBy<T>(items: T[], key: (item: T) => string) {
+  const map = new Map<string, T[]>();
+  for (const item of items) map.set(key(item), [...(map.get(key(item)) ?? []), item]);
+  return map;
+}
+
+// "ROC > Filings > Company" in one cell, or spread over Group and Sub-group.
+const pathParts = (...cells: string[]) => cells.flatMap((c) => c.split(/[>›»|]/)).map((p) => p.trim()).filter(Boolean);
+
+function findGroup(groups: Group[], row: BulkRow): { id: string | null } | { error: string } {
+  const parts = pathParts(row.group, row.subGroup);
+  if (!parts.length) return { id: null };
+  const named = (list: Group[], name: string) => list.filter((g) => same(g.name) === same(name));
+  let found = named(groups.filter((g) => !g.parentId), parts[0]);
+  // A sub-group alone will do if only one is called that.
+  if (!found.length && !row.group) found = named(groups, parts[0]);
+  if (!found.length) return { error: `There is no group called "${parts[0]}"` };
+  if (found.length > 1) return { error: `"${parts[0]}" is in more than one place: fill in Group` };
+  let group = found[0];
+  for (const part of parts.slice(1)) {
+    const next = named(groups.filter((g) => g.parentId === group.id), part)[0];
+    if (!next) return { error: `"${group.name}" has no sub-group called "${part}"` };
+    group = next;
+  }
+  return { id: group.id };
+}
+
+export function checkBulkRows(rows: BulkRow[], lists: BulkLists, today: string): CheckedRow[] {
+  const byCode = new Map(lists.clients.map((c) => [c.code.toLowerCase(), c]));
+  const byName = groupBy(lists.clients, (c) => clientKey(c.name));
+  const taskKey = (code: string, title: string) => `${code.toLowerCase()}|${same(title)}`;
+  const open = new Set(lists.openTasks.map((t) => taskKey(t.clientCode ?? "", t.title)));
+  const inFile = new Map<string, number>();
+
+  return rows.map((input) => {
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    // ---- client ----
+    let client: { code: string; name: string } | undefined;
+    const sameName = input.clientName ? (byName.get(clientKey(input.clientName)) ?? []) : [];
+    if (input.clientCode) {
+      client = byCode.get(input.clientCode.toLowerCase());
+      const hint = sameName.length === 1 ? `; "${sameName[0].name}" is Client ID ${sameName[0].code}` : "";
+      if (!client) errors.push(`Client ID ${input.clientCode} is not in the client list${hint}`);
+      else if (input.clientName && clientKey(input.clientName) !== clientKey(client.name)) {
+        errors.push(`Client ID ${client.code} is "${client.name}" in your list, not "${input.clientName}"${hint}`);
+      }
+    } else if (!input.clientName) errors.push("Client ID is missing");
+    else if (sameName.length === 1) {
+      client = sameName[0];
+      warnings.push(`Client ID ${client.code} taken from the name`);
+    } else if (sameName.length) errors.push(`More than one client is called "${input.clientName}": fill in Client ID`);
+    else errors.push(`"${input.clientName}" is not in the client list`);
+
+    // ---- who it is for ----
+    let assignee: Person | undefined;
+    if (!input.assignTo) errors.push("Assign To is missing");
+    else {
+      const matches = lists.people.filter((p) => personKey(p.name) === personKey(input.assignTo));
+      const active = matches.filter((p) => p.active);
+      if (active.length === 1) assignee = active[0];
+      else if (active.length) errors.push(`More than one person is called "${input.assignTo}"`);
+      else if (matches.length) errors.push(`${matches[0].name} is deactivated`);
+      else {
+        const close = lists.people.filter((p) => p.active && personKey(p.name).includes(personKey(input.assignTo)));
+        errors.push(`"${input.assignTo}" is not in the staff list${close.length === 1 ? `: did you mean ${close[0].name}?` : ""}`);
+      }
+    }
+
+    // ---- group and checklist ----
+    let preset: Preset | undefined;
+    const group = findGroup(lists.groups, input);
+    if ("error" in group) errors.push(group.error);
+    else if (input.checklist) {
+      let matches = lists.presets.filter((p) => same(p.name) === same(input.checklist));
+      if (group.id) {
+        matches = matches.filter((p) => isWithin(lists.groups, p.groupId, group.id!));
+        const direct = matches.filter((p) => p.groupId === group.id);
+        if (direct.length) matches = direct;
+      }
+      if (matches.length === 1) preset = matches[0];
+      else if (matches.length) {
+        const places = matches.map((p) => groupPath(lists.groups, p.groupId)).join(", ");
+        errors.push(`"${input.checklist}" is in more than one place (${places}): fill in Sub-group`);
+      } else errors.push(`There is no checklist "${input.checklist}"${group.id ? ` under ${groupPath(lists.groups, group.id)}` : ""}`);
+    }
+
+    // ---- title, date, notes ----
+    const title = cleanText(input.title || preset?.name, 200);
+    if (!title) errors.push("Task Title is missing");
+    let dueDate = "";
+    if (input.dueDate) {
+      const parsed = parseDate(input.dueDate);
+      if (parsed.iso && isDate(parsed.iso)) dueDate = parsed.iso;
+      else errors.push(`Due Date "${input.dueDate}" is not a date: use DD-MM-YYYY`);
+      if (dueDate && dueDate < today) warnings.push("The due date has already passed");
+    }
+
+    // ---- the same task twice ----
+    let duplicate = false;
+    if (client && title) {
+      const key = taskKey(client.code, title);
+      const earlier = inFile.get(key);
+      if (earlier) warnings.push(`Same client and title as row ${earlier}`);
+      else if (open.has(key)) warnings.push("This client already has an open task with this title");
+      duplicate = Boolean(earlier) || open.has(key);
+      if (!errors.length) inFile.set(key, input.row);
+    }
+
+    const groupId = preset?.groupId ?? ("id" in group ? group.id : null) ?? "";
+    const checked: CheckedRow = {
+      input,
+      errors,
+      warnings,
+      duplicate,
+      client: client ? `${client.name} (${client.code})` : [input.clientName, input.clientCode].filter(Boolean).join(" · "),
+      assignee: assignee?.name ?? input.assignTo,
+      where: [groupChain(lists.groups, groupId).map((g) => g.name).join(" › "), preset?.name].filter(Boolean).join(" · "),
+    };
+    if (!errors.length && client && assignee) {
+      checked.task = {
+        title,
+        clientCode: client.code,
+        clientName: client.name,
+        groupId,
+        presetId: preset?.id ?? "",
+        presetName: preset?.name ?? "",
+        items: preset?.items ?? [],
+        // Someone named who has since left is covered by any Manager.
+        checkers: preset ? preset.items.map((_, i) => effectiveChecker(preset.checkers[i] ?? null, lists.people)) : [],
+        assigneeId: assignee.id,
+        dueDate,
+        notes: input.notes,
+      };
+    }
+    return checked;
+  });
+}

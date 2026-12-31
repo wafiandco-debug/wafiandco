@@ -3,6 +3,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cleanClient, normaliseConstitution, parseClientSheets, parseYear, NEWEST_FIRST } from "../src/lib/tasks/clientRules";
 import * as C from "../src/lib/tasks/clients";
+import { readWorkbookFile } from "../src/lib/gst/readWorkbook";
+import { writeXlsx } from "../src/lib/gst/writeXlsx";
+import { bulkCreate } from "../src/lib/tasks/bulk";
+import { BULK_BATCH, bulkTemplate, checkBulkRows, parseBulkSheets, BULK_HEADINGS, type BulkLists } from "../src/lib/tasks/bulkRules";
 import { createECDH } from "node:crypto";
 import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
@@ -573,6 +577,109 @@ async function main() {
   await go(mA, 2);
   eq(rowsOf(anyTask.id)[2].done, true, "if the named person is no longer a Manager, any Manager covers");
 
+  }
+
+  // ---------- bulk upload ----------
+  {
+    const b = fakeDb();
+    const boss = person(b.tables, "CA Wafi Muhsin A.", "super_admin");
+    const lead = person(b.tables, "Manager One", "manager");
+    const clerk = person(b.tables, "Article One", "staff");
+    const gone = person(b.tables, "Old Hand", "staff");
+    b.tables.staff_profiles.find((p) => p.user_id === gone.id)!.active = false;
+    b.tables.clients.push(
+      { client_code: "2024-25/001", name: "Alpha Traders", constitution: "", joined_year: null },
+      { client_code: "2024-25/002", name: "Beta & Sons", constitution: "", joined_year: null },
+      { client_code: "2024-25/003", name: "Twin", constitution: "", joined_year: null },
+      { client_code: "2024-25/004", name: "Twin", constitution: "", joined_year: null }
+    );
+    const top = async (name: string) => (await T.checklistAction(b.db, boss, { action: "add-group", name })).groups.find((g) => g.name === name)!.id;
+    const under = async (name: string, parentId: string) =>
+      (await T.checklistAction(b.db, boss, { action: "add-group", name, parentId })).groups.find((g) => g.name === name && g.parentId === parentId)!.id;
+    const roc = await top("ROC");
+    const filings = await under("Filings", roc);
+    const co = await under("Company", filings);
+    const llp = await under("LLP", filings);
+    const add = (groupId: string, name: string, checkers: (string | null)[] = [null, null]) =>
+      T.checklistAction(b.db, boss, { action: "save-preset", groupId, name, items: ["Prepare", "File"], checkers });
+    await add(co, "DIR-3 KYC");
+    await add(llp, "DIR-3 KYC");
+    await add(co, "AOC-4", [null, lead.id]);
+
+    const date = new Date(Date.UTC(2099, 0, 31));
+    const sheet = {
+      rows: [
+        ["Task upload"],
+        BULK_HEADINGS,
+        ["2024-25/001", "alpha traders", "", "ROC", "Filings > Company", "AOC-4", "article one", date, ""],
+        ["", "M/s. Beta and Sons", "Call client", "", "", "", "Wafi Muhsin A", "31-01-2099", "note"],
+        [null, null, null, null, null, null, null, null, null],
+        ["2024-25/001", "Beta & Sons", "Wrong name", "", "", "", "Article One", "", ""],
+        ["2024-25/999", "", "No client", "", "", "", "Article", "31-02-2099", ""],
+        ["", "Twin", "Which one", "", "", "", "Old Hand", "", ""],
+        ["2024-25/001", "", "", "ROC", "", "DIR-3 KYC", "Article One", "", ""],
+        ["2024-25/002", "", "", "ROC", "Filings > LLP", "DIR-3 KYC", "Article One", "2000-01-01", ""],
+        ["2024-25/001", "", "", "", "", "AOC-4", "Article One", "", ""],
+        ["2024-25/002", "", "Odd group", "GST", "", "", "Article One", "", ""],
+      ],
+    };
+    const parsed = parseBulkSheets([{ rows: [["Client ID", "Client Name"]] }, sheet]);
+    eq(parsed.noHeader, false, "finds the task sheet, not the client list sheet");
+    eq(parsed.rows.map((r) => r.row), [3, 4, 6, 7, 8, 9, 10, 11, 12], "blank lines skipped, sheet row numbers kept");
+    eq(parsed.rows[0].dueDate, "2099-01-31", "an Excel date is read");
+    eq(parseBulkSheets([{ rows: [["Client ID", "Client Name"], ["1", "x"]] }]).noHeader, true, "a client list is not a task file");
+
+    const board = await T.loadBoard(b.db, boss);
+    const lists: BulkLists = {
+      clients: b.tables.clients.map((c) => ({ code: c.client_code, name: c.name })),
+      people: board.people,
+      groups: board.groups,
+      presets: board.presets,
+      openTasks: [],
+    };
+    const got = checkBulkRows(parsed.rows, lists, "2026-12-31");
+    const at = (row: number) => got.find((r) => r.input.row === row)!;
+    eq([at(3).errors, at(3).task?.title, at(3).task?.clientName, at(3).task?.assigneeId, at(3).task?.groupId], [[], "AOC-4", "Alpha Traders", clerk.id, co], "a good row, title from the checklist");
+    eq(at(3).task?.checkers, [null, lead.id], "the checklist's names are carried");
+    eq([at(4).errors, at(4).task?.clientCode, at(4).task?.assigneeId, at(4).task?.dueDate], [[], "2024-25/002", boss.id, "2099-01-31"], "client found by name; 'CA' not needed for a person");
+    eq(at(4).warnings, ["Client ID 2024-25/002 taken from the name"], "and the person is told");
+    eq(at(6).errors, ['Client ID 2024-25/001 is "Alpha Traders" in your list, not "Beta & Sons"; "Beta & Sons" is Client ID 2024-25/002'], "ID and name disagree");
+    eq(at(7).errors, ["Client ID 2024-25/999 is not in the client list", '"Article" is not in the staff list: did you mean Article One?', 'Due Date "31-02-2099" is not a date: use DD-MM-YYYY'], "unknown client, person and date");
+    eq(at(8).errors, ['More than one client is called "Twin": fill in Client ID', "Old Hand is deactivated"], "two clients, and a person who has left");
+    eq(at(9).errors[0].startsWith('"DIR-3 KYC" is in more than one place'), true, "same checklist in two sub-groups");
+    eq([at(10).errors, at(10).task?.groupId, at(10).warnings], [[], llp, ["The due date has already passed"]], "the sub-group settles it");
+    eq([at(11).errors, at(11).duplicate, at(11).warnings], [[], true, ["Same client and title as row 3"]], "repeated row noticed");
+    eq(at(12).errors, ['There is no group called "GST"'], "unknown group");
+    eq(got.filter((r) => r.task).length, 4, "four rows can be created");
+    const again = checkBulkRows(parsed.rows, { ...lists, openTasks: [{ clientCode: "2024-25/001", title: "aoc 4" }] }, "2026-12-31");
+    eq(again[0].duplicate, true, "an open task already there is noticed");
+
+    const sheets = bulkTemplate(lists);
+    eq(sheets.map((x) => x.name), ["Tasks", "Client list", "Checklists", "Staff"], "template sheets");
+    sheets[0].rows.push(["2024-25/001", "Alpha Traders", "From the template", "ROC", "Filings > Company", "AOC-4", "Article One", "15-02-2099", ""]);
+    const file = new File([writeXlsx(sheets) as BlobPart], "Task_upload_template.xlsx");
+    const back = parseBulkSheets((await readWorkbookFile(file)).sheets);
+    const [fromTemplate] = checkBulkRows(back.rows, lists, "2026-12-31");
+    eq([back.rows.length, fromTemplate.errors, fromTemplate.task?.dueDate], [1, [], "2099-02-15"], "a filled template is read back");
+    eq(sheets[1].rows.length, 5, "the template lists the saved clients");
+
+    await rejects(bulkCreate(b.db, clerk, { rows: parsed.rows }), 403, "staff cannot bulk create");
+    await rejects(bulkCreate(b.db, boss, { rows: Array(BULK_BATCH + 1).fill(parsed.rows[0]) }), 400, "batch limit");
+    const first = await bulkCreate(b.db, boss, { rows: parsed.rows }, "2026-12-31");
+    eq(first.results.filter((r) => r.id).length, 3, "three made; the repeat is left out");
+    eq(first.results.find((r) => r.row === 11)!.problem, "Left out: the task already exists", "and says why");
+    const aoc = b.tables.tasks.find((t) => t.title === "AOC-4")!;
+    eq([aoc.client_name, aoc.assignee_id, aoc.due_date], ["Alpha Traders", clerk.id, "2099-01-31"], "saved as checked");
+    eq(b.tables.task_checklist_items.filter((i) => i.task_id === aoc.id).map((i) => i.checker ?? null), [null, lead.id], "with its checker");
+    const second = await bulkCreate(b.db, boss, { rows: parsed.rows }, "2026-12-31");
+    eq(second.results.filter((r) => r.id).length, 0, "uploading again adds nothing");
+    const forced = await bulkCreate(b.db, boss, { rows: [parsed.rows[0]], allowDuplicates: true }, "2026-12-31");
+    eq(forced.results.filter((r) => r.id).length, 1, "unless asked for");
+    const byLead = await bulkCreate(b.db, lead, { rows: [parsed.rows[0]], allowDuplicates: true }, "2026-12-31");
+    eq(byLead.results.filter((r) => r.id).length, 1, "a Manager can upload a checklist with a named step");
+    b.tables.staff_profiles.find((p) => p.user_id === lead.id)!.active = false;
+    const left = await bulkCreate(b.db, boss, { rows: [parsed.rows[0]], allowDuplicates: true }, "2026-12-31");
+    eq(left.results.filter((r) => r.id).length, 1, "a named manager who has left does not block the upload");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
