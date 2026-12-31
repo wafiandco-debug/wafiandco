@@ -7,6 +7,9 @@ import StaffEffects from "@/components/staff/StaffEffects";
 export const metadata: Metadata = {
   title: { default: "Staff | WAFI & CO.", template: "%s | WAFI & CO. Staff" },
   robots: { index: false, follow: false },
+  // So that "Add to Home Screen" from here installs the portal, not the public site.
+  manifest: "/staff.webmanifest",
+  appleWebApp: { capable: true, title: "WAFI Staff", statusBarStyle: "default" },
 };
 
 export default async function StaffRootLayout({ children }: { children: ReactNode }) {

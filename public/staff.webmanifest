@@ -1,0 +1,14 @@
+{
+  "id": "/staff",
+  "name": "WAFI & CO. Staff Portal",
+  "short_name": "WAFI Staff",
+  "start_url": "/staff",
+  "scope": "/staff",
+  "display": "standalone",
+  "background_color": "#f4f2ed",
+  "theme_color": "#16171b",
+  "icons": [
+    { "src": "/icon.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/apple-icon.png", "sizes": "180x180", "type": "image/png" }
+  ]
+}
