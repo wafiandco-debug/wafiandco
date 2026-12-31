@@ -331,7 +331,7 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
       ) : (
         <>
           {/* No clipping here: the column menus open over the table. */}
-          <div className="hidden rounded-2xl border border-navy/10 bg-white shadow-sm lg:block">
+          <div className="staff-card hidden rounded-2xl border border-navy/10 bg-white shadow-sm lg:block">
             <table className="w-full text-left text-sm text-navy">
               <thead className="border-b border-navy/10 text-xs uppercase tracking-wide text-navy/50">
                 <tr>
@@ -373,9 +373,9 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
           {!shown.length && (
             <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">Nothing matches.</p>
           )}
-          <ul className="space-y-3 lg:hidden">
+          <ul className="staff-stagger space-y-3 lg:hidden">
             {shown.map((r) => (
-              <li key={r.id} className="rounded-2xl border border-navy/10 bg-white p-4 text-sm text-navy shadow-sm">
+              <li key={r.id} className="staff-card rounded-2xl border border-navy/10 bg-white p-4 text-sm text-navy shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="break-words text-navy/60">{[r.dscNo, r.entityName || NO_ENTITY].join(" · ")}</p>

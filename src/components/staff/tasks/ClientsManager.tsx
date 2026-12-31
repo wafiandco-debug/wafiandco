@@ -386,7 +386,7 @@ export default function ClientsManager({ canDelete }: { canDelete: boolean }) {
         ))}
       </div>
 
-      <div className="mt-3 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
+      <div className="staff-card mt-3 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
         <table className="w-full min-w-[640px] text-left text-sm">
           <thead className="border-b border-navy/10 text-xs uppercase tracking-wider text-navy/50">
             <tr>

@@ -646,10 +646,348 @@ img {
   }
 }
 
+/* ---------- staff area: depth, movement and pointer effects ---------- */
+
+/* The public site's photograph is hidden behind the staff background, so it
+   is not drawn or animated here at all. */
+body:has(.staff) .site-bg-photo {
+  display: none;
+}
+
+/* Two soft colours drifting slowly behind everything. */
+.staff-wallpaper {
+  overflow: hidden;
+}
+.staff-wallpaper::before,
+.staff-wallpaper::after {
+  content: "";
+  position: absolute;
+  width: 60vmax;
+  height: 60vmax;
+  border-radius: 50%;
+}
+.staff-wallpaper::before {
+  top: -22vmax;
+  right: -14vmax;
+  background: radial-gradient(circle, rgba(238, 116, 30, 0.2), transparent 65%);
+  animation: staff-drift-a 19s ease-in-out infinite alternate;
+}
+.staff-wallpaper::after {
+  bottom: -26vmax;
+  left: -18vmax;
+  background: radial-gradient(circle, rgba(47, 67, 116, 0.18), transparent 65%);
+  animation: staff-drift-b 25s ease-in-out infinite alternate;
+}
+@keyframes staff-drift-a {
+  to {
+    translate: -18vmax 16vmax;
+    scale: 1.2;
+  }
+}
+@keyframes staff-drift-b {
+  to {
+    translate: 20vmax -14vmax;
+    scale: 1.15;
+  }
+}
+
+/* The header lifts off the page once it is scrolled. */
+.staff header {
+  transition: box-shadow 0.3s ease;
+}
+.staff[data-scrolled] header {
+  box-shadow: 0 10px 30px -18px rgba(22, 23, 27, 0.45);
+}
+
+/* Cards: layered shadow, and a spotlight that follows the mouse. */
+.staff .staff-card {
+  box-shadow:
+    0 1px 2px rgba(22, 23, 27, 0.05),
+    0 12px 28px -18px rgba(22, 23, 27, 0.28);
+  transition:
+    box-shadow 0.3s ease,
+    border-color 0.3s ease,
+    translate 0.3s cubic-bezier(0.2, 0.7, 0.3, 1),
+    scale 0.15s ease;
+}
+@media (hover: hover) {
+  .staff .staff-card:hover {
+    border-color: rgba(238, 116, 30, 0.32);
+    background-image: radial-gradient(380px circle at var(--mx, 50%) var(--my, 0%), rgba(238, 116, 30, 0.09), transparent 70%);
+    box-shadow:
+      0 2px 4px rgba(22, 23, 27, 0.05),
+      0 22px 44px -22px rgba(22, 23, 27, 0.38);
+  }
+  /* Only things that open something rise. A card holding a form or a
+     drop-down list stays still, so the list is not thrown out of place. */
+  .staff a.staff-card:hover,
+  .staff .staff-lift:hover {
+    translate: 0 -4px;
+  }
+}
+.staff a.staff-card:active {
+  scale: 0.99;
+}
+
+/* Buttons rise, glow and catch the light. */
+.staff .staff-btn,
+.staff .staff-btn-quiet {
+  transition:
+    translate 0.2s ease,
+    box-shadow 0.25s ease,
+    background-position 0.3s ease,
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    opacity 0.2s ease,
+    transform 0.15s ease;
+}
+.staff .staff-btn {
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 8px 18px -10px rgba(238, 116, 30, 0.8);
+}
+.staff .staff-btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, 0.6) 50%, transparent 65%);
+  translate: -100% 0;
+}
+@media (hover: hover) {
+  .staff .staff-btn:not(:disabled):hover {
+    translate: 0 -2px;
+    box-shadow: 0 14px 26px -10px rgba(238, 116, 30, 0.8);
+  }
+  .staff .staff-btn:not(:disabled):hover::after {
+    translate: 100% 0;
+    transition: translate 0.7s ease;
+  }
+  .staff .staff-btn-quiet:not(:disabled):hover {
+    translate: 0 -2px;
+    box-shadow: 0 10px 20px -12px rgba(22, 23, 27, 0.4);
+  }
+}
+
+.staff :is(input, select, textarea):focus {
+  box-shadow: 0 0 0 4px rgba(238, 116, 30, 0.14), 0 8px 18px -12px rgba(238, 116, 30, 0.6);
+}
+
+/* Page titles get a brand rule that draws itself. */
+.staff main h1:not(.no-rule) {
+  padding-bottom: 0.45rem;
+  background: linear-gradient(90deg, var(--color-saffron), var(--color-saffron-light)) left bottom / 3rem 3px no-repeat;
+  animation: staff-rule 0.7s 0.15s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+@keyframes staff-rule {
+  from {
+    background-size: 0 3px;
+  }
+}
+
+/* Lists and rows arrive one after another. */
+.staff .staff-stagger > * {
+  animation: staff-rise 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+.staff tbody tr {
+  animation: staff-fade 0.45s ease backwards;
+  transition: background-color 0.2s ease;
+}
+@media (hover: hover) {
+  .staff tbody tr:hover {
+    background-color: rgba(238, 116, 30, 0.055);
+  }
+}
+.staff :is(.staff-stagger > *, tbody tr):nth-child(2) { animation-delay: 0.05s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(3) { animation-delay: 0.1s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(4) { animation-delay: 0.15s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(5) { animation-delay: 0.2s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(6) { animation-delay: 0.25s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(7) { animation-delay: 0.3s; }
+.staff :is(.staff-stagger > *, tbody tr):nth-child(n + 8) { animation-delay: 0.35s; }
+@keyframes staff-rise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+@keyframes staff-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* Dashboard: the welcome banner, tool icons and avatar ring. */
+.staff-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(120deg, #16171b, #262b3d 55%, #16171b);
+  box-shadow: 0 24px 48px -26px rgba(22, 23, 27, 0.7);
+}
+.staff-hero::before,
+.staff-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 22rem;
+  height: 22rem;
+  border-radius: 50%;
+}
+.staff-hero::before {
+  top: -13rem;
+  right: -4rem;
+  background: radial-gradient(circle, rgba(238, 116, 30, 0.65), transparent 68%);
+  animation: staff-float-a 9s ease-in-out infinite alternate;
+}
+.staff-hero::after {
+  bottom: -15rem;
+  left: 18%;
+  background: radial-gradient(circle, rgba(255, 182, 72, 0.38), transparent 68%);
+  animation: staff-float-b 12s ease-in-out infinite alternate;
+}
+@keyframes staff-float-a {
+  to {
+    translate: -14rem 4rem;
+    scale: 1.2;
+  }
+}
+@keyframes staff-float-b {
+  to {
+    translate: 16rem -3rem;
+    scale: 1.25;
+  }
+}
+.staff-icon {
+  background: linear-gradient(135deg, var(--color-saffron), var(--color-saffron-light));
+  box-shadow: 0 10px 20px -10px rgba(238, 116, 30, 0.9);
+  transition:
+    rotate 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.6),
+    scale 0.3s cubic-bezier(0.2, 0.7, 0.3, 1.6);
+}
+.staff-arrow {
+  transition:
+    translate 0.3s ease,
+    color 0.3s ease;
+}
+@media (hover: hover) {
+  .staff a:hover .staff-icon {
+    rotate: -8deg;
+    scale: 1.1;
+  }
+  .staff a:hover .staff-arrow {
+    translate: 6px 0;
+    color: var(--color-saffron);
+  }
+}
+.staff-avatar {
+  position: relative;
+  isolation: isolate;
+}
+.staff-avatar::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  z-index: -1;
+  border-radius: 50%;
+  background: conic-gradient(var(--color-saffron), var(--color-saffron-light), #2f4374, var(--color-saffron));
+  animation: staff-spin 6s linear infinite;
+}
+@keyframes staff-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+
+.staff-shimmer {
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0.55) 30%, #fff 50%, rgba(255, 255, 255, 0.55) 70%) 0 0 / 220% 100%;
+  animation: staff-shimmer 1.2s linear infinite;
+}
+@keyframes staff-shimmer {
+  to {
+    background-position: -220% 0;
+  }
+}
+
+/* Pointer effects, for a mouse only. */
+.staff-glow,
+.staff-ring,
+.staff-burst {
+  position: fixed;
+  pointer-events: none;
+  border-radius: 50%;
+  opacity: 0;
+}
+.staff-glow {
+  top: -260px;
+  left: -260px;
+  z-index: -1;
+  width: 520px;
+  height: 520px;
+  background: radial-gradient(circle, rgba(238, 116, 30, 0.2), transparent 65%);
+  transition: opacity 0.4s ease;
+}
+.staff-ring {
+  top: -16px;
+  left: -16px;
+  z-index: 100;
+  width: 32px;
+  height: 32px;
+  border: 1.5px solid var(--color-saffron);
+  transition:
+    opacity 0.2s ease,
+    scale 0.2s ease,
+    background-color 0.2s ease;
+}
+.staff-glow[data-on] {
+  opacity: 1;
+}
+.staff-ring[data-on] {
+  opacity: 0.75;
+}
+.staff-ring[data-over] {
+  scale: 1.45;
+  background-color: rgba(238, 116, 30, 0.12);
+}
+.staff-ring[data-typing] {
+  opacity: 0;
+}
+.staff-burst {
+  z-index: 100;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border: 2px solid var(--color-saffron);
+  animation: staff-burst 0.55s ease-out forwards;
+}
+@keyframes staff-burst {
+  from {
+    opacity: 0.9;
+  }
+  to {
+    opacity: 0;
+    scale: 4;
+  }
+}
+@media not all and (hover: hover) and (pointer: fine) {
+  .staff-glow,
+  .staff-ring {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .staff *,
+  .staff *::before,
+  .staff *::after,
   .staff-appear {
     animation: none !important;
     transition: none !important;
+  }
+  .staff-glow,
+  .staff-ring,
+  .staff-burst {
+    display: none;
   }
 }

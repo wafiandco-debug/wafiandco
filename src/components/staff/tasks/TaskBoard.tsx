@@ -138,7 +138,7 @@ export default function TaskBoard() {
   }
 
   const row = (t: TaskSummary) => (
-    <li key={t.id} className="rounded-xl border border-navy/10 bg-white transition-colors hover:border-saffron">
+    <li key={t.id} className="staff-card staff-lift rounded-xl border border-navy/10 bg-white">
       <Link
         href={`/staff/tasks/${t.id}`}
         className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
@@ -314,7 +314,7 @@ export default function TaskBoard() {
               <h2 className={`font-serif text-lg ${s.tone}`}>
                 {s.name} ({s.list.length})
               </h2>
-              <ul className="mt-3 space-y-2">{s.list.map(row)}</ul>
+              <ul className="staff-stagger mt-3 space-y-2">{s.list.map(row)}</ul>
             </section>
           )
       )}

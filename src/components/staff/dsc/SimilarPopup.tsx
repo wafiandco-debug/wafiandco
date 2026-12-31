@@ -40,6 +40,6 @@ export default function SimilarPopup({
         </div>
       </div>
     </div>,
-    document.body
+    document.querySelector(".staff") ?? document.body
   );
 }

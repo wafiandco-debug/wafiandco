@@ -17,9 +17,9 @@ type Staff = {
 const INPUT =
   "mt-1 w-full rounded-lg border border-navy/20 px-3 py-2 text-sm text-navy outline-none focus:border-saffron focus:ring-2 focus:ring-saffron/20";
 const BTN =
-  "rounded-full bg-navy px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-saffron disabled:opacity-60";
+  "staff-btn-quiet rounded-full bg-navy px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-saffron disabled:opacity-60";
 const SMALL =
-  "rounded-full border border-navy/20 px-3 py-1 text-xs font-medium text-navy transition-colors hover:border-saffron hover:text-saffron disabled:opacity-60";
+  "staff-btn-quiet rounded-full border border-navy/20 px-3 py-1 text-xs font-medium text-navy transition-colors hover:border-saffron hover:text-saffron disabled:opacity-60";
 
 // Used by the admin panel, and by the Super Admin's Team page, which can add
 // people and set roles but not deactivate accounts or reset passwords.
@@ -149,7 +149,7 @@ export default function StaffManager({
 
       <form
         onSubmit={createStaff}
-        className="mt-6 grid gap-4 rounded-2xl border border-navy/10 bg-white p-5 sm:grid-cols-2"
+        className="staff-card mt-6 grid gap-4 rounded-2xl border border-navy/10 bg-white p-5 sm:grid-cols-2"
       >
         <h2 className="font-serif text-lg text-navy sm:col-span-2">Add a staff member</h2>
         <label className="text-sm font-medium text-navy">
@@ -189,7 +189,7 @@ export default function StaffManager({
         </div>
       </form>
 
-      <div className="mt-8 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
+      <div className="staff-card mt-8 overflow-x-auto rounded-2xl border border-navy/10 bg-white">
         <table className="w-full min-w-[760px] text-left text-sm">
           <thead className="border-b border-navy/10 text-xs uppercase tracking-wider text-navy/50">
             <tr>
