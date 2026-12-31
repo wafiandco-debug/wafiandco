@@ -63,6 +63,9 @@ export default function TaskBoard() {
     if (q) setSearch(q);
     const due = params.get("due");
     if (due === "overdue" || due === "today" || due === "check") setFocus(due);
+    // Team workload links here for one person's tasks.
+    const person = params.get("person");
+    if (person) setPersonId(person);
   }, []);
 
   if (!board) {
@@ -89,7 +92,7 @@ export default function TaskBoard() {
   const split = taskSections(shown, board.me, board.today);
   const away = split.isAway;
   // Opened from a dashboard counter: just that list, and only your own tasks.
-  const own = (list: TaskSummary[]) => (focus ? list.filter((t) => t.assigneeId === board.me.id) : list);
+  const own = (list: TaskSummary[]) => (focus && !personId ? list.filter((t) => t.assigneeId === board.me.id) : list);
   const sections =
     view === "completed"
       ? [{ name: "Recently completed", tone: "text-navy", list: shown }]
@@ -193,6 +196,11 @@ export default function TaskBoard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="font-serif text-2xl text-navy">{manager ? "Tasks" : "My tasks"}</h1>
         <div className="flex flex-wrap gap-2">
+          {manager && (
+            <Link href="/staff/tasks/workload" className={BTN_QUIET}>
+              Team workload
+            </Link>
+          )}
           {manager && (
             <Link href="/staff/tasks/checklists" className={BTN_QUIET}>
               Checklists

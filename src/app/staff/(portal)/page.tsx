@@ -5,6 +5,7 @@ import DayPanel from "@/components/staff/DayPanel";
 import NotificationSetting from "@/components/staff/notifications/NotificationSetting";
 import { getStaffContext } from "@/lib/staffAuth";
 import { CARD } from "@/components/staff/ui";
+import { canManage } from "@/lib/tasks/rules";
 
 const icon = (paths: ReactNode) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
@@ -46,6 +47,19 @@ const tools = [
     ),
   },
 ];
+
+// For Super Admins and Managers only.
+const workload = {
+  href: "/staff/tasks/workload",
+  title: "Team workload",
+  body: "Open, overdue and completed work for each person.",
+  icon: icon(
+    <>
+      <circle cx="9" cy="8" r="3.500" />
+      <path d="M3 20c0-3.500 2.700-6 6-6s6 2.500 6 6M16 4.800a3.500 3.500 0 0 1 0 6.400M17.500 14.400c2.100.8 3.500 2.900 3.500 5.600" />
+    </>
+  ),
+};
 
 export default async function StaffDashboardPage() {
   const ctx = await getStaffContext();
@@ -117,7 +131,7 @@ export default async function StaffDashboardPage() {
         <section className="min-w-0 lg:col-span-2">
           <h2 className="font-serif text-xl text-navy">Your tools</h2>
           <div className="staff-stagger mt-4 space-y-4">
-            {tools.map((tool) => (
+            {(canManage(ctx.role) ? [tools[0], workload, ...tools.slice(1)] : tools).map((tool) => (
               <Link key={tool.href} href={tool.href} className={`${CARD} flex items-center gap-4 !p-5 sm:gap-5`}>
                 <span className="staff-icon flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-navy">{tool.icon}</span>
                 <span className="min-w-0 flex-1">

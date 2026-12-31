@@ -12,6 +12,7 @@ import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
 import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, taskSections, type TaskSummary, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
+import { countWorkload, type WorkloadTask } from "../src/lib/tasks/workload";
 import * as D from "../src/lib/dsc/server";
 import { openPin, sealPin } from "../src/lib/dsc/pin";
 import { DEFAULT_SORT, checkDscRows, dateOrder, dscSheet, expiryState, filterChoices, nextDscNo, parseDscSheets, remarkLines, similarName, viewDsc, type DscRecord } from "../src/lib/dsc/rules";
@@ -918,6 +919,39 @@ async function main() {
     const ids = (list: TaskSummary[]) => list.map((x) => x.id);
     eq([ids(parts.forMe), ids(parts.away)], [["check"], ["sent"]], "checks and hand-offs are set apart");
     eq([ids(parts.overdue), ids(parts.today), ids(parts.upcoming)], [["late", "theirs"], ["now"], ["later"]], "the rest split by due date");
+  }
+
+  // ---------- team workload ----------
+  {
+    const people = [
+      { id: "a", name: "Asha", role: "staff" as const, active: true },
+      { id: "b", name: "Binu", role: "manager" as const, active: true },
+      { id: "c", name: "Left", role: "staff" as const, active: false },
+      { id: "d", name: "Gone", role: "staff" as const, active: false },
+    ];
+    const t = (assigneeId: string | null, dueDate: string | null, more: Partial<WorkloadTask> = {}): WorkloadTask => ({ assigneeId, workerId: null, dueDate, status: "open", ...more });
+    const rows = countWorkload(
+      [
+        t("a", "2026-03-01"),
+        t("a", "2026-03-10"),
+        t("b", null, { workerId: "a" }),
+        t("b", "2026-03-20", { workerId: "a", status: "completed" }),
+        t("c", "2026-03-01"),
+        t(null, "2026-03-01"),
+      ],
+      people,
+      "2026-03-10"
+    );
+    const of = (name: string) => rows.find((r) => r.name.startsWith(name))!;
+    eq(rows.map((r) => r.name), ["Asha", "Left (deactivated)", "Binu", "Unassigned"], "most overdue first; the idle leaver is left out");
+    eq([of("Asha").open, of("Asha").overdue, of("Asha").today, of("Asha").checking, of("Asha").completed], [2, 1, 1, 1, 1], "preparer's counts");
+    eq([of("Binu").open, of("Binu").overdue, of("Binu").completed], [1, 0, 0], "checker holds it but is not credited with finishing");
+  }
+  {
+    const staff: Me = { id: "x", name: "X", role: "staff" };
+    const { loadWorkload } = await import("../src/lib/tasks/workload");
+    const refused = await loadWorkload({} as SupabaseClient, staff).then(() => 0, (e: { status?: number }) => e.status);
+    eq(refused, 403, "office staff can't see the team's workload");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);
