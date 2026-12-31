@@ -52,27 +52,24 @@ export default function StaffHeader({
         </Link>
 
         <nav className="hidden items-center gap-5 whitespace-nowrap lg:flex xl:gap-6">
-          {/* Two rows, in aligned columns, to leave room beside the logo. */}
-          <div className="grid gap-x-7 gap-y-1.5 xl:gap-x-9" style={{ gridTemplateColumns: `repeat(${Math.ceil(items.length / 2)}, auto)` }}>
-            {items.map((link) => {
-              const active = link.href === "/staff" ? pathname === "/staff" : pathname.startsWith(link.href);
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  className={`group relative justify-self-start py-1 text-sm font-medium tracking-wide transition-colors hover:text-saffron ${active ? "text-saffron" : "text-navy"}`}
-                >
-                  {link.label}
-                  <span
-                    className={`absolute -bottom-0.5 left-0 h-0.5 w-full origin-left bg-gradient-brand transition-transform duration-300 ${
-                      active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
-                    }`}
-                  />
-                </Link>
-              );
-            })}
-          </div>
-          <span className="h-10 w-px bg-navy/15" aria-hidden="true" />
+          {items.map((link) => {
+            const active = link.href === "/staff" ? pathname === "/staff" : pathname.startsWith(link.href);
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`group relative py-1 text-sm font-medium tracking-wide transition-colors hover:text-saffron ${active ? "text-saffron" : "text-navy"}`}
+              >
+                {link.label}
+                <span
+                  className={`absolute -bottom-0.5 left-0 h-0.5 w-full origin-left bg-gradient-brand transition-transform duration-300 ${
+                    active ? "scale-x-100" : "scale-x-0 group-hover:scale-x-100"
+                  }`}
+                />
+              </Link>
+            );
+          })}
+          <span className="h-5 w-px bg-navy/15" aria-hidden="true" />
           <span className="hidden items-center gap-2 xl:flex">
             <Avatar id={userId} name={name} className="h-8 w-8 text-[11px]" />
             <span className="max-w-[7rem] truncate text-sm text-navy/60">{name}</span>
