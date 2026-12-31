@@ -1,28 +1,40 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import SimilarPopup from "./SimilarPopup";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import ClientPicker from "@/components/staff/tasks/ClientPicker";
 import { call } from "@/components/staff/tasks/api";
-import type { DscRecord, DscStatus } from "@/lib/dsc/rules";
+import { formatDate } from "@/lib/tasks/rules";
+import { NO_ENTITY, type DscRecord, type DscStatus } from "@/lib/dsc/rules";
 
 const LABEL = "block text-sm font-medium text-navy";
 
 function useSave(done: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A save held back because the name looks like one already registered.
+  const [held, setHeld] = useState<{ body: object; similar: DscRecord[] } | null>(null);
   async function save(body: object) {
     setBusy(true);
     setError("");
     try {
-      await call("/api/staff/dsc", "POST", body);
-      done();
+      const res = await call<{ ok: boolean; similar?: DscRecord[] }>("/api/staff/dsc", "POST", body);
+      if (res.similar?.length) {
+        setHeld({ body, similar: res.similar });
+        setBusy(false);
+      } else done();
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
     }
   }
-  return { busy, error, save };
+  const confirm = () => {
+    if (!held) return;
+    setHeld(null);
+    save({ ...held.body, confirmed: true });
+  };
+  return { busy, error, save, held, confirm, cancel: () => setHeld(null) };
 }
 
 /** Records that a DSC has come in or gone out. */
@@ -95,19 +107,21 @@ export function MovementForm({
 /** Adds a DSC, or corrects one. */
 export function DscForm({
   record,
+  nextNo,
   today,
   canDelete,
   onClose,
   onSaved,
 }: {
   record: DscRecord | null;
+  /** The number a new entry is expected to get. */
+  nextNo: string;
   today: string;
   canDelete: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [f, setF] = useState({
-    dscNo: record?.dscNo ?? "",
     partyName: record?.partyName ?? "",
     expiryDate: record?.expiryDate ?? "",
     status: record?.status ?? ("IN" as DscStatus),
@@ -117,14 +131,17 @@ export function DscForm({
     outwardBy: record?.outwardBy ?? "",
     pin: "",
   });
-  const [entity, setEntity] = useState({ code: record?.entityCode ?? null, name: record?.entityName ?? "" });
+  // A new entry starts unchosen; an entry without an entity starts as None.
+  const [entity, setEntity] = useState<{ code: string | null; name: string }>(() =>
+    !record ? { code: null, name: "" } : record.entityName ? { code: record.entityCode, name: record.entityName } : { code: "", name: NO_ENTITY }
+  );
   const [removePin, setRemovePin] = useState(false);
-  const { busy, error, save } = useSave(onSaved);
+  const { busy, error, save, held, confirm, cancel } = useSave(onSaved);
   const set = (key: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [key]: e.target.value }));
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    save({ action: "save", id: record?.id, ...f, entityCode: entity.code ?? "", entityName: entity.name, removePin });
+    save({ action: "save", id: record?.id, ...f, entityCode: entity.code ?? "", noEntity: entity.code === "", removePin });
   }
 
   const field = (key: "inwardDate" | "outwardDate" | "expiryDate", label: string) => (
@@ -144,15 +161,23 @@ export function DscForm({
     <form onSubmit={submit} className={`${CARD} staff-appear`}>
       <h2 className="font-serif text-lg text-navy">{record ? `Edit ${record.dscNo}` : "Add DSC"}</h2>
       <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <label className={LABEL}>
-          DSC No.
-          <input maxLength={30} value={f.dscNo} onChange={set("dscNo")} placeholder="Numbered automatically" className={INPUT} />
-        </label>
+        <div>
+          <label className={LABEL}>
+            DSC No.
+            <input
+              readOnly
+              tabIndex={-1}
+              value={record?.dscNo ?? nextNo}
+              className={`${INPUT} cursor-not-allowed !bg-navy/5 !text-navy/50 focus:!border-navy/20 focus:!ring-0`}
+            />
+          </label>
+          <p className="mt-1 text-xs text-navy/50">Numbered automatically</p>
+        </div>
+        <ClientPicker none source="/api/staff/dsc?clients=1&" label="Entity Name" value={entity} onChange={setEntity} />
         <label className={LABEL}>
           Party Name (DSC owner)
           <input required maxLength={120} value={f.partyName} onChange={set("partyName")} className={INPUT} />
         </label>
-        <ClientPicker optional label="Entity Name (optional)" value={entity} onChange={setEntity} />
         <label className={LABEL}>
           Status
           <select value={f.status} onChange={set("status")} className={INPUT}>
@@ -211,6 +236,21 @@ export function DscForm({
           </button>
         )}
       </div>
+      {held && (
+        <SimilarPopup title="A similar name is already registered" confirmLabel={record ? "Save anyway" : "Add anyway"} onConfirm={confirm} onCancel={cancel}>
+          <p>Check that this is not the same DSC.</p>
+          <ul className="mt-3 max-h-48 space-y-2 overflow-y-auto">
+            {held.similar.map((r) => (
+              <li key={r.id} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+                <span className="block break-words font-medium">{r.partyName}</span>
+                <span className="block break-words text-xs text-navy/60">
+                  {[r.dscNo, r.entityName || NO_ENTITY, r.status, r.expiryDate ? `Expires ${formatDate(r.expiryDate)}` : ""].filter(Boolean).join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </SimilarPopup>
+      )}
     </form>
   );
 }

@@ -6,7 +6,10 @@ import { call } from "@/components/staff/tasks/api";
 import {
   DEFAULT_SORT,
   DSC_COLUMNS,
+  NO_ENTITY,
+  changedOn,
   expiryState,
+  nextDscNo,
   remarkLines,
   viewDsc,
   type DscColumn,
@@ -25,10 +28,12 @@ type Data = { records: DscRecord[]; today: string };
 type Filter = "all" | "IN" | "OUT" | "expired" | "soon";
 type Panel = { kind: "add" } | { kind: "edit"; id: string } | { kind: "move"; id: string; direction: DscStatus } | { kind: "upload" } | null;
 
+/** How often the list is fetched again while it is on screen. */
+const REFRESH_MS = 20_000;
 /** A shown PIN is hidden again after this long. */
 const PIN_SHOWN_MS = 30_000;
 
-export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; canDelete: boolean }) {
+export default function DscRegister({ canExportPins, canDelete }: { canExportPins: boolean; canDelete: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -52,13 +57,16 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
   }, []);
 
   useEffect(() => {
-    // Loading on mount and when the tab is looked at again, so IN/OUT is current.
+    // One shared register: fetched on opening, when the tab is looked at again,
+    // and every so often, so other people's changes appear by themselves.
     const first = setTimeout(load, 0);
     const seen = () => document.visibilityState === "visible" && load();
     document.addEventListener("visibilitychange", seen);
+    const again = setInterval(seen, REFRESH_MS);
     const pending = timers.current;
     return () => {
       clearTimeout(first);
+      clearInterval(again);
       document.removeEventListener("visibilitychange", seen);
       pending.forEach(clearTimeout);
     };
@@ -126,6 +134,8 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
     columnFilters
   );
   const columns = Object.keys(DSC_COLUMNS) as DscColumn[];
+  // In the table, "Updated By" sits after the PIN column.
+  const leading = columns.filter((c) => c !== "updatedBy");
   const narrowed = filter !== "all" || Boolean(term) || Object.values(columnFilters).some((v) => v?.length);
   const menu = (column: DscColumn, alignRight?: boolean) => (
     <ColumnMenu
@@ -178,7 +188,6 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
   };
   const pin = (r: DscRecord) => {
     if (!r.hasPin) return <span className="text-navy/40">—</span>;
-    if (!canEdit) return <span className="text-navy/40" title="Only Managers and Super Admins can see PINs">••••••</span>;
     const value = pins[r.id];
     return (
       <span className="inline-flex flex-wrap items-center gap-x-2">
@@ -194,6 +203,12 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
       </span>
     );
   };
+  const updated = (r: DscRecord) => (
+    <>
+      <span className="block break-words">{r.updatedBy || "—"}</span>
+      <span className="block text-xs text-navy/50">{changedOn(r.updatedAt)}</span>
+    </>
+  );
   const actions = (r: DscRecord) => (
     <span className="inline-flex items-center gap-3 whitespace-nowrap">
       <button
@@ -203,11 +218,9 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
       >
         {r.status === "IN" ? "Outward" : "Inward"}
       </button>
-      {canEdit && (
-        <button type="button" className="text-xs font-medium text-navy/60 underline-offset-2 hover:text-saffron hover:underline" onClick={() => open({ kind: "edit", id: r.id })}>
-          Edit
-        </button>
-      )}
+      <button type="button" className="text-xs font-medium text-navy/60 underline-offset-2 hover:text-saffron hover:underline" onClick={() => open({ kind: "edit", id: r.id })}>
+        Edit
+      </button>
     </span>
   );
 
@@ -224,20 +237,16 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
       <div ref={top} className="flex scroll-mt-28 flex-wrap items-center justify-between gap-3">
         <h1 className="font-serif text-2xl text-navy">DSC Register</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {canEdit && (
-            <>
-              <button type="button" className={BTN} onClick={() => open({ kind: "add" })}>
-                Add DSC
-              </button>
-              <button type="button" className={BTN_QUIET} onClick={() => open({ kind: "upload" })}>
-                Bulk upload
-              </button>
-            </>
-          )}
+          <button type="button" className={BTN} onClick={() => open({ kind: "add" })}>
+            Add DSC
+          </button>
+          <button type="button" className={BTN_QUIET} onClick={() => open({ kind: "upload" })}>
+            Bulk upload
+          </button>
           <button type="button" className={BTN_QUIET} onClick={exportExcel} disabled={busy || !shown.length}>
             {busy ? "Preparing…" : "Export to Excel"}
           </button>
-          {canEdit && (
+          {canExportPins && (
             <label className="flex items-center gap-1.5 text-xs text-navy/70">
               <input type="checkbox" checked={withPins} onChange={(e) => setWithPins(e.target.checked)} className="h-4 w-4 accent-saffron" />
               with PINs
@@ -248,9 +257,9 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
 
       {error && <p role="alert" className="text-sm font-medium text-red-600">{error}</p>}
 
-      {panel?.kind === "add" && <DscForm key="add" record={null} today={today} canDelete={false} onClose={() => setPanel(null)} onSaved={saved} />}
+      {panel?.kind === "add" && <DscForm key="add" record={null} nextNo={nextDscNo(records.map((r) => r.dscNo))} today={today} canDelete={false} onClose={() => setPanel(null)} onSaved={saved} />}
       {panel?.kind === "edit" && target && (
-        <DscForm key={target.id} record={target} today={today} canDelete={canDelete} onClose={() => setPanel(null)} onSaved={saved} />
+        <DscForm key={target.id} record={target} nextNo={target.dscNo} today={today} canDelete={canDelete} onClose={() => setPanel(null)} onSaved={saved} />
       )}
       {panel?.kind === "move" && target && (
         <MovementForm
@@ -317,7 +326,7 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
 
       {!records.length ? (
         <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">
-          {canEdit ? "The register is empty. Add a DSC or upload your list." : "The register is empty."}
+          The register is empty. Add a DSC or upload your list.
         </p>
       ) : (
         <>
@@ -326,31 +335,35 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
             <table className="w-full text-left text-sm text-navy">
               <thead className="border-b border-navy/10 text-xs uppercase tracking-wide text-navy/50">
                 <tr>
-                  {columns.map((column) => (
+                  {leading.map((column) => (
                     <th
                       key={column}
                       scope="col"
                       aria-sort={sort.column !== column ? "none" : sort.dir === "asc" ? "ascending" : "descending"}
-                      className="px-3 py-3 font-semibold"
+                      className="px-2 py-3 font-semibold xl:px-3"
                     >
                       {menu(column, column === "remark" || column === "expiry")}
                     </th>
                   ))}
-                  <th scope="col" className="px-3 py-3 font-semibold">DSC PIN</th>
-                  <th scope="col" className="px-3 py-3" />
+                  <th scope="col" className="px-2 py-3 font-semibold xl:px-3">DSC PIN</th>
+                  <th scope="col" aria-sort={sort.column !== "updatedBy" ? "none" : sort.dir === "asc" ? "ascending" : "descending"} className="px-2 py-3 font-semibold xl:px-3">
+                    {menu("updatedBy", true)}
+                  </th>
+                  <th scope="col" className="px-2 py-3 xl:px-3" />
                 </tr>
               </thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="border-b border-navy/5 align-top last:border-0 hover:bg-navy/[0.02]">
-                    <td className="whitespace-nowrap px-3 py-3 font-medium">{r.dscNo}</td>
-                    <td className="px-3 py-3">{r.entityName || <span className="text-navy/40">—</span>}</td>
-                    <td className="px-3 py-3 font-medium">{r.partyName}</td>
-                    <td className="px-3 py-3">{pill(r.status)}</td>
-                    <td className="px-3 py-3">{remark(r)}</td>
-                    <td className="whitespace-nowrap px-3 py-3">{expiry(r)}</td>
-                    <td className="px-3 py-3">{pin(r)}</td>
-                    <td className="px-3 py-3 text-right">{actions(r)}</td>
+                    <td className="whitespace-nowrap px-2 py-3 xl:px-3 font-medium">{r.dscNo}</td>
+                    <td className="px-2 py-3 xl:px-3">{r.entityName || <span className="text-navy/40">{NO_ENTITY}</span>}</td>
+                    <td className="px-2 py-3 xl:px-3 font-medium">{r.partyName}</td>
+                    <td className="px-2 py-3 xl:px-3">{pill(r.status)}</td>
+                    <td className="px-2 py-3 xl:px-3">{remark(r)}</td>
+                    <td className="whitespace-nowrap px-2 py-3 xl:px-3">{expiry(r)}</td>
+                    <td className="px-2 py-3 xl:px-3">{pin(r)}</td>
+                    <td className="px-2 py-3 xl:px-3">{updated(r)}</td>
+                    <td className="px-2 py-3 xl:px-3 text-right">{actions(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -365,8 +378,8 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
               <li key={r.id} className="rounded-2xl border border-navy/10 bg-white p-4 text-sm text-navy shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
+                    <p className="break-words text-navy/60">{[r.dscNo, r.entityName || NO_ENTITY].join(" · ")}</p>
                     <p className="break-words font-medium">{r.partyName}</p>
-                    <p className="break-words text-navy/60">{[r.dscNo, r.entityName].filter(Boolean).join(" · ")}</p>
                   </div>
                   {pill(r.status)}
                 </div>
@@ -379,6 +392,10 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
                   <div>
                     <dt className="text-xs text-navy/50">DSC PIN</dt>
                     <dd>{pin(r)}</dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs text-navy/50">Updated By</dt>
+                    <dd>{updated(r)}</dd>
                   </div>
                 </dl>
                 <div className="mt-3">{actions(r)}</div>

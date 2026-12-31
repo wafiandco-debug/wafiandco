@@ -1,8 +1,10 @@
-// The DSC register on the server. Everyone signed in can see it and record
-// Inward and Outward. Managers and Super Admins add, edit, upload and see PINs.
-// Only a Super Admin deletes. No history of movements is kept.
+// The DSC register on the server: one list shared by everyone. All signed-in
+// staff can see it, add, edit, upload, record Inward and Outward, and see a PIN
+// (which is logged). Exporting every PIN is for Managers and Super Admins, and
+// only a Super Admin deletes. No history of movements is kept.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { canManage, isSuper, todayIST, type Me } from "../tasks/rules";
+import { allClients, searchClients } from "../tasks/clients";
+import { isSuper, todayIST, type Me } from "../tasks/rules";
 import { TaskError, check, readAll, requireManager } from "../tasks/server";
 import { openPin, sealPin } from "./pin";
 import {
@@ -12,6 +14,7 @@ import {
   cleanDscRows,
   cleanMovement,
   cleanRecord,
+  findSimilar,
   nextDscNo,
   type DscFields,
   type DscRecord,
@@ -36,6 +39,8 @@ const toRecord = (r: Row): DscRecord => ({
   outwardBy: r.outward_by ?? "",
   expiryDate: r.expiry_date ?? null,
   hasPin: Boolean(r.pin_encrypted),
+  updatedBy: r.updated_by_name ?? "",
+  updatedAt: r.updated_at ?? "",
 });
 
 const stamp = (me: Me) => ({ updated_by_name: me.name, updated_at: new Date().toISOString() });
@@ -70,6 +75,19 @@ export function listDsc(db: SupabaseClient) {
   return guard(async () => ({ records: (await loadRows(db)).map(toRecord).sort(byDscNo), today: todayIST() }));
 }
 
+/**
+ * Client names for the Entity Name box, for any staff member. Only the ID, name
+ * and constitution are passed on.
+ */
+export async function dscClients(db: SupabaseClient, q: string, all: boolean) {
+  const reader: Me = { id: "", name: "", role: "manager" };
+  const found = all ? await allClients(db, reader) : await searchClients(db, reader, q, 0);
+  return {
+    clients: found.clients.map(({ code, name, constitution }) => ({ code, name, constitution })),
+    total: "total" in found ? (found.total as number) : found.clients.length,
+  };
+}
+
 const columns = (f: DscFields) => ({
   entity_code: f.entityCode || null,
   entity_name: f.entityName,
@@ -84,28 +102,50 @@ const columns = (f: DscFields) => ({
 
 const SAME_NUMBER = "That DSC No. is already used.";
 
+// Numbers come only from here. If two people add at the same moment, the
+// second takes the next one.
+async function insertNumbered(db: SupabaseClient, row: object, taken: Set<string>): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    const dsc_no = nextDscNo(taken);
+    const res = await db.from("dsc_register").insert({ ...row, dsc_no });
+    taken.add(dsc_no);
+    if (res.error?.code === "23505" && attempt < 5) continue;
+    check(res, SAME_NUMBER);
+    return;
+  }
+}
+
+/**
+ * Adds or corrects a DSC. When the name looks like one already registered,
+ * nothing is saved and those entries are returned, until the person confirms.
+ */
 export function saveDsc(db: SupabaseClient, me: Me, body: Row) {
-  requireManager(me);
   return guard(async () => {
     const result = cleanRecord(body ?? {});
     if ("error" in result) throw new TaskError(400, `${result.error}.`);
     const f = result.fields;
 
-    // An entity picked from the client list takes its name from there.
+    // The entity is None or one from the client list, under the name held there.
     if (f.entityCode) {
       const client = check(await db.from("clients").select("name").eq("client_code", f.entityCode).maybeSingle()) as Row;
-      if (client) f.entityName = client.name;
-      else f.entityCode = "";
+      if (!client) throw new TaskError(400, "Choose None or an entity from the client list.");
+      f.entityName = client.name;
     }
     const pin = f.pin ? { pin_encrypted: sealPin(f.pin) } : body?.removePin === true ? { pin_encrypted: "" } : {};
 
-    if (body?.id) {
-      const old = await findRow(db, body.id);
-      const row = { ...columns(f), ...pin, ...stamp(me), dsc_no: f.dscNo || old.dsc_no };
-      check(await db.from("dsc_register").update(row).eq("id", old.id), SAME_NUMBER);
+    const old = body?.id ? await findRow(db, body.id) : null;
+    const rows = await loadRows(db);
+    // Asked when adding, and when an edit changes whose DSC it is.
+    const changed = !old || old.party_name !== f.partyName || (old.entity_name ?? "") !== f.entityName;
+    if (changed && body?.confirmed !== true) {
+      const similar = findSimilar(rows.map(toRecord), f.partyName, f.entityName, old?.id).sort(byDscNo);
+      if (similar.length) return { ok: false, similar };
+    }
+
+    if (old) {
+      check(await db.from("dsc_register").update({ ...columns(f), ...pin, ...stamp(me) }).eq("id", old.id));
     } else {
-      const dsc_no = f.dscNo || nextDscNo((await loadRows(db)).map((r) => r.dsc_no));
-      check(await db.from("dsc_register").insert({ ...columns(f), ...pin, ...stamp(me), dsc_no }), SAME_NUMBER);
+      await insertNumbered(db, { ...columns(f), ...pin, ...stamp(me) }, new Set(rows.map((r) => r.dsc_no)));
     }
     return { ok: true };
   });
@@ -125,7 +165,6 @@ export function moveDsc(db: SupabaseClient, me: Me, body: Row, today = todayIST(
 }
 
 export function revealPin(db: SupabaseClient, me: Me, body: Row) {
-  requireManager(me);
   return guard(async () => {
     const row = await findRow(db, body?.id);
     if (!row.pin_encrypted) throw new TaskError(404, "No PIN is saved for this DSC.");
@@ -162,7 +201,6 @@ export function deleteDsc(db: SupabaseClient, me: Me, body: Row) {
  * old list again can't undo what has been recorded since.
  */
 export function importDsc(db: SupabaseClient, me: Me, body: Row) {
-  if (!canManage(me.role)) throw new TaskError(403, "Only a Manager or Super Admin can upload the register.");
   return guard(async () => {
     const rows = cleanDscRows(body?.rows);
     if (!rows.length) throw new TaskError(400, "There is nothing to upload.");
@@ -194,15 +232,16 @@ export function importDsc(db: SupabaseClient, me: Me, body: Row) {
           // Blank cells leave what is recorded as it is.
           const details = {
             party_name: f.partyName,
-            ...(f.entityName ? { entity_name: f.entityName, entity_code: f.entityCode || null } : {}),
+            // A blank entity cell keeps what is there; "None" clears it.
+            ...(f.entityName || c.input.entityName.toLowerCase() === "none"
+              ? { entity_name: f.entityName, entity_code: f.entityCode || null }
+              : {}),
             ...(f.expiryDate ? { expiry_date: f.expiryDate } : {}),
           };
           check(await db.from("dsc_register").update({ ...details, ...pin, ...stamp(me) }).eq("id", c.existingId));
           updated++;
         } else {
-          const dsc_no = f.dscNo || nextDscNo(taken);
-          check(await db.from("dsc_register").insert({ ...columns(f), ...pin, ...stamp(me), dsc_no }), SAME_NUMBER);
-          taken.add(dsc_no);
+          await insertNumbered(db, { ...columns(f), ...pin, ...stamp(me) }, taken);
           added++;
         }
       } catch (err) {

@@ -14,7 +14,7 @@ import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSched
 import * as T from "../src/lib/tasks/server";
 import * as D from "../src/lib/dsc/server";
 import { openPin, sealPin } from "../src/lib/dsc/pin";
-import { DEFAULT_SORT, checkDscRows, dateOrder, dscSheet, expiryState, filterChoices, nextDscNo, parseDscSheets, remarkLines, viewDsc, type DscRecord } from "../src/lib/dsc/rules";
+import { DEFAULT_SORT, checkDscRows, dateOrder, dscSheet, expiryState, filterChoices, nextDscNo, parseDscSheets, remarkLines, similarName, viewDsc, type DscRecord } from "../src/lib/dsc/rules";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -752,6 +752,8 @@ async function main() {
     eq([nextDscNo([]), nextDscNo(["DSC-009", "Box 4", "dsc-010"])], ["DSC-001", "DSC-011"], "DSC numbering");
 
     const b = fakeDb();
+    const list0 = () => current;
+    let current: DscRecord[] = [];
     const boss = person(b.tables, "Boss", "super_admin");
     const lead = person(b.tables, "Lead", "manager");
     const clerk = person(b.tables, "Clerk", "staff");
@@ -766,7 +768,7 @@ async function main() {
           ["Action Buttons", "Person Name", "Giving - Receiving Log / Availability", "Linked File No.", "Status", "Valid To", "Organisation", "PAN", "Email/Phone", "Token Password"],
           [null, "Asha Test", "withCa", "Sample Traders LLP - 2025-26/001", "Valid", "12/19/2027", "Sample Traders LLP", "SECRETPAN", "a@example.test", "Pin@0001"],
           [null, "Binu Test", "withCa", "Other - 2025-26/009,Example Foods - 2025-26/002", "Expired", "5/28/2026", "Example Foods Pvt Ltd", "SECRETPAN", null, "Pin@0002"],
-          [null, "Cyril Test", "withClient", null, "Valid", "1/8/2028", "Unlisted Co", null, null, null],
+          [null, "Cyril Test", "withClient", null, "Valid", "1/8/2028", "None", null, null, null],
           [null, "Asha Test", "withCa", "Sample Traders LLP - 2025-26/001", "Valid", "12/19/2027", "Sample Traders LLP", null, null, null],
           [null, "Dev Test", "lost", null, "Valid", "31/31/2027", null, null, null, null],
           [null, null, null, null, null, null, null, null, null, null],
@@ -782,13 +784,14 @@ async function main() {
     eq([checked[0].fields?.entityCode, checked[0].fields?.expiryDate, checked[0].warnings], ["2025-26/001", "2027-12-19", []], "entity matched by Client ID");
     eq([checked[1].fields?.entityCode, checked[1].fields?.entityName], ["2025-26/002", "Example Foods Private Limited"], "the listed ID is used");
     eq(checked[1].warnings, ["Client ID 2025-26/009 is not in the client list", "This DSC has expired"], "warnings are shown");
-    eq([checked[2].fields?.entityCode, checked[2].fields?.entityName, checked[2].fields?.status], ["", "Unlisted Co", "OUT"], "an unlisted entity keeps its name");
+    eq([checked[2].fields?.entityCode, checked[2].fields?.entityName, checked[2].fields?.status], ["", "", "OUT"], "None means no entity");
+    const unlisted = checkDscRows([{ ...file.rows[2], entityName: "Unlisted Co" }], { clients, records: [], today: "2026-12-31" });
+    eq(unlisted[0].errors, ['"Unlisted Co" is not in the client list: ask a Manager to add it, or write None'], "an unlisted entity is refused");
     eq(checked[3].errors, ["Same as row 2"], "repeated row");
     eq(checked[4].errors, ['Expiry Date "31/31/2027" can\'t be read as a date', 'Status "lost" should be IN or OUT'], "bad date and status");
 
-    await rejects(Promise.resolve().then(() => D.importDsc(b.db, clerk, { rows: file.rows })), 403, "staff cannot upload");
     // First without PINs, then the same file with them.
-    const noPins = await D.importDsc(b.db, lead, { rows: file.rows.slice(0, 3).map((r) => ({ ...r, pin: "" })) });
+    const noPins = await D.importDsc(b.db, clerk, { rows: file.rows.slice(0, 3).map((r) => ({ ...r, pin: "" })) });
     eq([noPins.added, noPins.updated, noPins.problems.length], [3, 0, 0], "three added");
     eq(b.tables.dsc_register.map((r) => r.dsc_no), ["DSC-001", "DSC-002", "DSC-003"], "numbered in file order");
 
@@ -812,29 +815,55 @@ async function main() {
     await rejects(D.moveDsc(b.db, clerk, { id: first.id, direction: "IN", date: "2027-01-01", by: "X" }, "2026-12-31"), 400, "no future dates");
     await rejects(D.moveDsc(b.db, clerk, { id: first.id, direction: "IN", date: "2026-12-31", by: " " }, "2026-12-31"), 400, "a name is needed");
 
-    await rejects(Promise.resolve().then(() => D.revealPin(b.db, clerk, { id: first.id })), 403, "staff cannot see PINs");
-    eq((await D.revealPin(b.db, lead, { id: first.id })).pin, "Pin@0001", "a manager can");
+    eq([list[0].updatedBy, list[1].updatedBy, Boolean(list[0].updatedAt)], ["Clerk", "Lead", true], "the latest person to change it is recorded");
+    eq((await D.revealPin(b.db, clerk, { id: first.id })).pin, "Pin@0001", "any staff member can see a PIN");
     eq(b.tables.staff_activity.map((a) => [a.event, a.tool]), [["dsc_pin_viewed", "DSC-001"]], "and it is recorded without the PIN");
     await rejects(Promise.resolve().then(() => D.exportPins(b.db, clerk)), 403, "staff cannot export PINs");
     eq(Object.values((await D.exportPins(b.db, boss)).pins).sort(), ["Pin@0001", "Pin@0002"], "PIN export");
 
-    await rejects(Promise.resolve().then(() => D.saveDsc(b.db, clerk, { partyName: "X" })), 403, "staff cannot add");
-    await D.saveDsc(b.db, lead, { partyName: "Esha Test", entityCode: "2025-26/001", entityName: "typed", expiryDate: "2028-01-01", pin: "Pin@0005" });
-    eq([b.tables.dsc_register[3].dsc_no, b.tables.dsc_register[3].entity_name], ["DSC-004", "Sample Traders LLP"], "added with the next number and listed name");
-    await rejects(D.saveDsc(b.db, lead, { partyName: "Y", dscNo: "DSC-004" }), 409, "DSC No. is unique");
+    await rejects(D.saveDsc(b.db, clerk, { partyName: "X" }), 400, "None or a listed entity must be chosen");
+    await rejects(D.saveDsc(b.db, clerk, { partyName: "X", entityCode: "nope" }), 400, "an unknown entity is refused");
+    await D.saveDsc(b.db, clerk, { partyName: "Farooq Test", entityCode: "2025-26/001", dscNo: "DSC-900", expiryDate: "2028-01-01", pin: "Pin@0005" });
+    eq([b.tables.dsc_register[3].dsc_no, b.tables.dsc_register[3].entity_name], ["DSC-004", "Sample Traders LLP"], "numbered by the register, with the listed name");
+
+    // Similar names are held back until confirmed.
+    const sameEntity = (await D.saveDsc(b.db, clerk, { partyName: "CA Farooq", entityCode: "2025-26/001" })) as { ok: boolean; similar?: DscRecord[] };
+    eq([sameEntity.ok, sameEntity.similar?.map((r) => r.dscNo), b.tables.dsc_register.length], [false, ["DSC-004"], 4], "similar name under the same entity");
+    const none = (await D.saveDsc(b.db, clerk, { partyName: "Asha Tess", noEntity: true })) as { ok: boolean; similar?: DscRecord[] };
+    eq([none.ok, none.similar?.map((r) => r.dscNo)], [false, ["DSC-001"]], "similar name added with None");
+    const other = await D.saveDsc(b.db, clerk, { partyName: "Farooq Test", entityCode: "2025-26/002" });
+    eq([other.ok, b.tables.dsc_register.length], [true, 5], "another entity needs no warning");
+    await D.saveDsc(b.db, clerk, { partyName: "Asha Tess", noEntity: true, confirmed: true });
+    eq(b.tables.dsc_register.map((r) => r.dsc_no), ["DSC-001", "DSC-002", "DSC-003", "DSC-004", "DSC-005", "DSC-006"], "added once confirmed");
+    b.tables.dsc_register.splice(4);
+
     const fourth = b.tables.dsc_register[3];
     const kept = fourth.pin_encrypted;
-    await D.saveDsc(b.db, lead, { id: fourth.id, dscNo: "DSC-004", partyName: "Esha Test", pin: "" });
-    eq(fourth.pin_encrypted, kept, "a blank PIN keeps the old one");
-    await D.saveDsc(b.db, lead, { id: fourth.id, partyName: "Esha Test", removePin: true });
+    await D.saveDsc(b.db, lead, { id: fourth.id, dscNo: "DSC-900", partyName: "Farooq Test", entityCode: "2025-26/001", pin: "" });
+    eq([fourth.pin_encrypted, fourth.dsc_no, fourth.updated_by_name], [kept, "DSC-004", "Lead"], "a blank PIN keeps the old one; the number can't be changed");
+    await D.saveDsc(b.db, lead, { id: fourth.id, partyName: "Farooq Test", entityCode: "2025-26/001", removePin: true });
     eq(fourth.pin_encrypted, "", "unless removed");
 
     await rejects(Promise.resolve().then(() => D.deleteDsc(b.db, lead, { id: fourth.id })), 403, "a manager cannot delete");
     await D.deleteDsc(b.db, boss, { id: fourth.id });
     eq(b.tables.dsc_register.length, 3, "a Super Admin can");
+    current = (await D.listDsc(b.db)).records;
+    eq((await D.dscClients(b.db, "", true)).clients.map((c) => Object.keys(c).sort()).at(0), ["code", "constitution", "name"], "client names for any staff");
+
+    const near = checkDscRows(
+      [{ ...file.rows[0], dscNo: "DSC-777", partyName: "Asha Tset", expiryDate: "2029-01-01" }],
+      { clients, records: list0(), today: "2026-12-31" }
+    )[0];
+    eq([near.similar, near.existingId, near.fields?.dscNo], [true, "", ""], "a similar upload row is flagged and gets a new number");
+    eq(checkDscRows([{ ...file.rows[0], dscNo: "DSC-002" }], { clients, records: list0(), today: "2026-12-31" })[0].errors.length, 1, "a number that belongs to someone else is refused");
+    eq(
+      [similarName("CA Wafi Muhsin A.", "Wafi Muhsin"), similarName("Mohammed Ali", "Muhammed Ali"), similarName("Fidha Zakhi", "Mohammed Zakhi"), similarName("Aswin K K", "Aswin"), similarName("Ramla V", "Salman V"), similarName("Anil Nair", "Sunil Nair"), similarName("Muhammed Ali", "Mohamed Ali")],
+      [true, true, false, true, false, false, true],
+      "similar names"
+    );
 
     // The export can be uploaded again as it is.
-    list = (await D.listDsc(b.db)).records;
+    list = list0();
     const bytes = writeXlsx([dscSheet(list)]);
     const back = parseDscSheets((await readWorkbookFile(new File([bytes as BlobPart], "x.xlsx"))).sheets);
     const same = checkDscRows(back.rows, { clients, records: list, today: "2026-12-31" });
@@ -864,9 +893,9 @@ async function main() {
     eq(nos(viewDsc(list, DEFAULT_SORT, { entity: ["Alpha"] })), ["DSC-9", "DSC-1"], "one filter");
     eq(nos(viewDsc(list, DEFAULT_SORT, { entity: ["Alpha"], remark: ["Inward: New"] })), ["DSC-1"], "filters combine");
     eq(nos(viewDsc(list, DEFAULT_SORT, { party: [], expiry: ["Mar 2027"] })), ["DSC-2", "DSC-1"], "by expiry month; nothing ticked shows all");
-    eq(filterChoices(list, "expiry"), [{ value: "Mar 2027", count: 2 }, { value: "Jan 2028", count: 1 }, { value: "(none)", count: 1 }], "months in date order");
+    eq(filterChoices(list, "expiry"), [{ value: "Mar 2027", count: 2 }, { value: "Jan 2028", count: 1 }, { value: "None", count: 1 }], "months in date order");
     eq(filterChoices(list, "dscNo").map((c) => c.value), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "DSC choices latest first");
-    eq(filterChoices(list, "remark").map((c) => c.value), ["Inward: New", "Outward: Runner", "(none)"], "people choices");
+    eq(filterChoices(list, "remark").map((c) => c.value), ["Inward: New", "Outward: Runner", "None"], "people choices");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

@@ -13,16 +13,19 @@ export default function ClientPicker({
   value,
   onChange,
   keep,
-  optional,
+  none,
   label = "Client",
+  source = "/api/staff/clients?",
 }: {
   value: ClientChoice;
   onChange: (v: ClientChoice) => void;
   /** A name already on the task that isn't in the list, which may stay as it is. */
   keep?: string;
-  /** Lets the field be left empty, or hold a name that isn't in the list. */
-  optional?: boolean;
+  /** Offers "None" as a choice, held as an empty code. */
+  none?: boolean;
   label?: string;
+  /** Where the names come from; the search term is added to it. */
+  source?: string;
 }) {
   const [matches, setMatches] = useState<Client[]>([]);
   const [total, setTotal] = useState(0);
@@ -35,13 +38,16 @@ export default function ClientPicker({
   const latest = useRef(0);
 
   // Once a client is picked, reopening shows the whole list again.
-  const term = value.code ? "" : value.name.trim();
-  const accepted = optional || Boolean(value.code) || Boolean(keep && value.name === keep);
+  const term = value.code !== null ? "" : value.name.trim();
+  const accepted = Boolean(value.code) || (none && value.code === "") || Boolean(keep && value.name === keep);
+  const options: Pick<Client, "code" | "name" | "constitution">[] = none
+    ? [{ code: "", name: "None", constitution: "" }, ...matches]
+    : matches;
 
   useEffect(() => {
     // Stops the form being saved until a client has been picked.
-    input.current?.setCustomValidity(accepted ? "" : "Choose a client from the list.");
-  }, [accepted]);
+    input.current?.setCustomValidity(accepted ? "" : none ? "Choose None or a name from the list." : "Choose a client from the list.");
+  }, [accepted, none]);
 
   useEffect(() => {
     if (!open) return;
@@ -49,12 +55,13 @@ export default function ClientPicker({
     const timer = setTimeout(
       async () => {
         try {
-          const data = await call<{ clients: Client[]; total: number }>(`/api/staff/clients?q=${encodeURIComponent(term)}`);
+          const data = await call<{ clients: Client[]; total: number }>(`${source}q=${encodeURIComponent(term)}`);
           if (ticket !== latest.current) return;
           setMatches(data.clients);
           setTotal(data.total);
           setLoaded(term);
-          setActive(term && data.clients.length ? 0 : -1);
+          // Typing picks out the first match, or None when nothing matches.
+          setActive(!term ? -1 : none ? (data.clients.length ? 1 : 0) : data.clients.length ? 0 : -1);
           setError("");
         } catch (err) {
           if (ticket === latest.current) setError((err as Error).message);
@@ -63,9 +70,9 @@ export default function ClientPicker({
       term ? 250 : 0
     );
     return () => clearTimeout(timer);
-  }, [term, open]);
+  }, [term, open, none, source]);
 
-  function pick(c: Client) {
+  function pick(c: { code: string; name: string }) {
     onChange({ code: c.code, name: c.name });
     setOpen(false);
   }
@@ -75,14 +82,14 @@ export default function ClientPicker({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) return setOpen(true);
-      const next = Math.max(0, Math.min(matches.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      const next = Math.max(0, Math.min(options.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
       setActive(next);
       list.current?.children[next]?.scrollIntoView({ block: "nearest" });
     }
     if (e.key === "Enter" && open) {
       // Picks from the list instead of saving the form.
       e.preventDefault();
-      if (matches[active]) pick(matches[active]);
+      if (options[active]) pick(options[active]);
     }
   }
 
@@ -92,14 +99,14 @@ export default function ClientPicker({
         {label}
         <input
           ref={input}
-          required={!optional}
+          required
           maxLength={200}
           value={value.name}
           autoComplete="off"
           role="combobox"
           aria-expanded={open}
           aria-controls="client-options"
-          placeholder={optional ? "Client list, or type a name" : "Choose a client"}
+          placeholder={none ? "None, or choose from the list" : "Choose a client"}
           onFocus={() => setOpen(true)}
           onClick={() => setOpen(true)}
           onBlur={() => setOpen(false)}
@@ -118,8 +125,8 @@ export default function ClientPicker({
           className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-lg border border-navy/15 bg-white shadow-lg"
         >
           <ul ref={list} id="client-options" role="listbox" className="staff-appear max-h-64 overflow-y-auto">
-            {matches.map((c, i) => (
-              <li key={c.code} role="option" aria-selected={c.code === value.code}>
+            {options.map((c, i) => (
+              <li key={c.code || "none"} role="option" aria-selected={c.code === value.code}>
                 <button
                   type="button"
                   tabIndex={-1}
@@ -140,7 +147,9 @@ export default function ClientPicker({
                 ? "Loading clients…"
                 : total === 0
                   ? term
-                    ? "No client matches. Add new clients on the Clients page."
+                    ? none
+                      ? "Not in the list. Choose None, or ask a Manager to add the client."
+                      : "No client matches. Add new clients on the Clients page."
                     : "No clients yet. Add them on the Clients page."
                   : total > matches.length
                     ? `Showing ${matches.length} of ${total}. Type a name or Client ID to find others.`
@@ -148,7 +157,9 @@ export default function ClientPicker({
           </p>
         </div>
       )}
-      <p className="mt-1 text-xs font-normal text-navy/50">{value.code ? `Client ID: ${value.code}` : ""}</p>
+      <p className="mt-1 text-xs font-normal text-navy/50">
+        {value.code ? `Client ID: ${value.code}` : none && value.code === null && value.name && !open ? "Not in the list: choose None or a client." : ""}
+      </p>
     </div>
   );
 }

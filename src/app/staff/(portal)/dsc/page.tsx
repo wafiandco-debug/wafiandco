@@ -9,5 +9,5 @@ export const metadata: Metadata = { title: "DSC Register | Staff" };
 export default async function DscPage() {
   const ctx = await getStaffContext();
   if (!ctx) redirect("/staff");
-  return <DscRegister canEdit={canManage(ctx.role)} canDelete={isSuper(ctx.role)} />;
+  return <DscRegister canExportPins={canManage(ctx.role)} canDelete={isSuper(ctx.role)} />;
 }

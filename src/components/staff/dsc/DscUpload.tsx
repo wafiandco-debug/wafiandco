@@ -14,6 +14,7 @@ import {
 } from "@/lib/dsc/rules";
 import { formatDate } from "@/lib/tasks/rules";
 import { downloadRegister } from "./download";
+import SimilarPopup from "./SimilarPopup";
 
 type Result = { added: number; updated: number; problems: { row: number; problem: string }[] };
 
@@ -35,11 +36,13 @@ export default function DscUpload({
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [done, setDone] = useState<Result | null>(null);
+  const [asking, setAsking] = useState(false);
 
   const rows = checked ?? [];
   const good = rows.filter((r) => r.fields);
   const fresh = good.filter((r) => !r.existingId).length;
   const wrong = rows.length - good.length;
+  const alike = good.filter((r) => r.similar);
 
   async function chooseFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -58,7 +61,7 @@ export default function DscUpload({
       }
       if (!parsed.rows.length) throw new Error("There are no rows under the headings.");
       if (parsed.order === "mixed") throw new Error("Some dates have the day first and others the month first. Make them all DD-MM-YYYY.");
-      const { clients } = await call<{ clients: { code: string; name: string }[] }>("/api/staff/clients?all=1");
+      const { clients } = await call<{ clients: { code: string; name: string }[] }>("/api/staff/dsc?clients=1&all=1");
       setNote(
         parsed.order === "month-first"
           ? "Dates in this file are month first (12/19/2027 is 19 Dec 2027)."
@@ -101,8 +104,9 @@ export default function DscUpload({
         <div className="min-w-0">
           <h2 className="font-serif text-lg text-navy">Bulk upload</h2>
           <p className="mt-1 max-w-2xl text-sm text-navy/70">
-            One DSC per row, with at least Party Name. A DSC already in the register has its details filled in from the
-            file, but stays IN or OUT as recorded here.
+            One DSC per row, with at least Party Name. Entity Name must be in your client list, or None. DSC numbers are
+            given automatically. A DSC already in the register has its details filled in, but stays IN or OUT as
+            recorded here.
           </p>
         </div>
         <button type="button" className={BTN_QUIET} onClick={onClose} disabled={Boolean(busy)}>
@@ -156,13 +160,14 @@ export default function DscUpload({
               >
                 <p className="break-words font-medium text-navy">
                   <span className="mr-2 text-xs font-normal text-navy/50">Row {r.input.row}</span>
+                  {r.fields ? `${r.fields.entityName || "None"} · ` : ""}
                   {r.input.partyName || "(no name)"}
                 </p>
                 {r.fields && (
                   <p className="break-words text-navy/60">
                     {[
-                      r.fields.dscNo,
-                      r.fields.entityName + (r.fields.entityCode ? ` (${r.fields.entityCode})` : ""),
+                      r.fields.dscNo || "New number",
+                      r.fields.entityCode,
                       r.existingId ? "" : r.fields.status,
                       r.fields.expiryDate ? `Expires ${formatDate(r.fields.expiryDate)}` : "",
                       r.fields.pin ? "PIN included" : "",
@@ -181,7 +186,7 @@ export default function DscUpload({
             ))}
           </ul>
           <div className="mt-4 flex flex-wrap gap-3">
-            <button type="button" className={BTN} disabled={Boolean(busy) || !good.length} onClick={upload}>
+            <button type="button" className={BTN} disabled={Boolean(busy) || !good.length} onClick={() => (alike.length ? setAsking(true) : upload())}>
               {good.length ? `Upload ${good.length} row${good.length === 1 ? "" : "s"}` : "Nothing to upload"}
             </button>
             <button type="button" className={BTN_QUIET} disabled={Boolean(busy)} onClick={() => setChecked(null)}>
@@ -189,6 +194,38 @@ export default function DscUpload({
             </button>
           </div>
         </div>
+      )}
+      {asking && (
+        <SimilarPopup
+          title="Similar names found"
+          confirmLabel="Upload anyway"
+          onCancel={() => setAsking(false)}
+          onConfirm={() => {
+            setAsking(false);
+            upload();
+          }}
+        >
+          <p>
+            {alike.length} new row{alike.length === 1 ? " has a name" : "s have names"} close to one already there. Check they are not
+            the same DSC.
+          </p>
+          <ul className="mt-3 max-h-48 space-y-2 overflow-y-auto">
+            {alike.map((r) => (
+              <li key={r.input.row} className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2">
+                <span className="block break-words font-medium">
+                  Row {r.input.row}: {r.input.partyName}
+                </span>
+                {r.warnings
+                  .filter((w) => w.startsWith("Similar name"))
+                  .map((w) => (
+                    <span key={w} className="block break-words text-xs text-navy/60">
+                      {w}
+                    </span>
+                  ))}
+              </li>
+            ))}
+          </ul>
+        </SimilarPopup>
       )}
     </section>
   );

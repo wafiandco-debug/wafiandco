@@ -22,6 +22,22 @@ export interface DscRecord {
   expiryDate: string | null;
   /** The PIN itself is only sent when someone asks to see it. */
   hasPin: boolean;
+  /** Who made the latest change, and when. */
+  updatedBy?: string;
+  updatedAt?: string;
+}
+
+/** "31 Dec 2026, 4:05 pm" in Indian time. */
+export function changedOn(at: string | undefined): string {
+  if (!at) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(at));
 }
 
 /** Days before expiry from which a DSC is flagged. */
@@ -64,6 +80,7 @@ const text = (v: unknown, max: number) =>
   (typeof v === "string" ? v : "").replace(/\s+/g, " ").trim().slice(0, max);
 
 export interface DscFields {
+  /** Empty for a new entry: the server numbers it. */
   dscNo: string;
   entityCode: string;
   entityName: string;
@@ -77,10 +94,73 @@ export interface DscFields {
   pin: string;
 }
 
+/** What an entry without an entity shows. */
+export const NO_ENTITY = "None";
+
+// ---------- similar names ----------
+
+const TITLES = new Set(["ca", "cs", "cma", "adv", "dr", "mr", "mrs", "ms", "sri", "smt"]);
+
+function nameWords(name: string): string[] {
+  const all = name.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter((w) => w && !TITLES.has(w));
+  const long = all.filter((w) => w.length > 1); // initials are left out
+  // Doubled letters are a common spelling difference ("Muhammed", "Muhamed").
+  return (long.length ? long : all).map((w) => w.replace(/(.)\1+/g, "$1"));
+}
+
+// Letters added, dropped, changed or swapped with a neighbour, each counting one.
+function lettersApart(a: string, b: string): number {
+  let before: number[] = [];
+  let row = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++) {
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) next[j] = Math.min(next[j], before[j - 2] + 1);
+    }
+    before = row;
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Could these be the same person? Ignores titles, initials, spacing and word
+ * order, allows a small spelling difference, and counts a shorter form of a
+ * longer name. Only ever used to warn.
+ */
+export function similarName(first: string, second: string): boolean {
+  const x = nameWords(first);
+  const y = nameWords(second);
+  const a = x.join("");
+  const b = y.join("");
+  if (!a || !b) return false;
+  if (a === b || [...x].sort().join("") === [...y].sort().join("")) return true;
+  const [less, more] = x.length <= y.length ? [x, y] : [y, x];
+  if (less.join("").length >= 3 && less.every((w) => more.includes(w))) return true;
+  const shortest = Math.min(a.length, b.length);
+  return lettersApart(a, b) <= (shortest >= 12 ? 2 : shortest >= 4 ? 1 : 0);
+}
+
+/**
+ * Registered DSCs that may be a repeat of one being added: a similar party name
+ * under the same entity, or where either of the two has no entity.
+ */
+export function findSimilar(records: DscRecord[], partyName: string, entityName: string, excludeId = ""): DscRecord[] {
+  return records.filter(
+    (r) =>
+      r.id !== excludeId &&
+      similarName(r.partyName, partyName) &&
+      (!entityName || !r.entityName || norm(r.entityName) === norm(entityName))
+  );
+}
+
 /** Checks what was typed into the add or edit form. */
 export function cleanRecord(raw: Record<string, unknown>): { error: string } | { fields: DscFields } {
   const partyName = text(raw.partyName, 120);
   if (!partyName) return { error: "Enter the party name" };
+  const entityCode = text(raw.entityCode, 30);
+  if (!entityCode && raw.noEntity !== true) return { error: "Choose None or an entity from the client list" };
   const dates: Record<"inwardDate" | "outwardDate" | "expiryDate", string | null> = {
     inwardDate: null,
     outwardDate: null,
@@ -93,9 +173,9 @@ export function cleanRecord(raw: Record<string, unknown>): { error: string } | {
   }
   return {
     fields: {
-      dscNo: text(raw.dscNo, 30),
-      entityCode: text(raw.entityCode, 30),
-      entityName: text(raw.entityName, 200),
+      dscNo: "",
+      entityCode,
+      entityName: "",
       partyName,
       status: raw.status === "OUT" ? "OUT" : "IN",
       inwardBy: text(raw.inwardBy, 120),
@@ -120,7 +200,7 @@ export function cleanMovement(raw: Record<string, unknown>, today: string) {
 
 // ---------- sorting and filtering ----------
 
-export type DscColumn = "dscNo" | "entity" | "party" | "status" | "remark" | "expiry";
+export type DscColumn = "dscNo" | "entity" | "party" | "status" | "remark" | "expiry" | "updatedBy";
 export type DscSort = { column: DscColumn; dir: "asc" | "desc" };
 /** For each column, the values ticked. Nothing ticked means everything shows. */
 export type DscFilters = Partial<Record<DscColumn, string[]>>;
@@ -135,9 +215,10 @@ export const DSC_COLUMNS: Record<DscColumn, { label: string; asc: string; desc: 
   status: { label: "Status", asc: "IN first", desc: "OUT first" },
   remark: { label: "Remark", asc: "Earliest movement first", desc: "Latest movement first" },
   expiry: { label: "Expiry Date", asc: "Soonest first", desc: "Latest first" },
+  updatedBy: { label: "Updated By", asc: "Oldest change first", desc: "Latest change first" },
 };
 
-const NONE = "(none)";
+const NONE = NO_ENTITY;
 const monthOf = (iso: string) => formatDate(iso).slice(3); // "19 Dec 2027" to "Dec 2027"
 
 /** What a row can be filtered by in a column. */
@@ -147,6 +228,7 @@ export function columnValues(r: DscRecord, column: DscColumn): string[] {
   if (column === "party") return [r.partyName];
   if (column === "status") return [r.status];
   if (column === "expiry") return [r.expiryDate ? monthOf(r.expiryDate) : NONE];
+  if (column === "updatedBy") return [r.updatedBy || NONE];
   const people = [r.inwardBy && `Inward: ${r.inwardBy}`, r.outwardBy && `Outward: ${r.outwardBy}`].filter(Boolean);
   return people.length ? people : [NONE];
 }
@@ -158,6 +240,7 @@ function sortKey(r: DscRecord, column: DscColumn): string {
   if (column === "party") return r.partyName;
   if (column === "status") return r.status; // "IN" sorts before "OUT"
   if (column === "expiry") return r.expiryDate ?? "";
+  if (column === "updatedBy") return r.updatedAt ?? "";
   return (r.status === "IN" ? r.inwardDate : r.outwardDate) ?? "";
 }
 
@@ -392,6 +475,8 @@ export interface CheckedDsc {
   warnings: string[];
   /** The register entry this row changes; empty for a new one. */
   existingId: string;
+  /** A new row whose name is close to one already there. */
+  similar: boolean;
   fields?: DscFields;
 }
 
@@ -405,10 +490,20 @@ export function checkDscRows(
   const byKey = new Map(records.map((r) => [keyOf(r.partyName, r.entityName, r.expiryDate), r]));
   const seen = new Map<string, number>();
 
+  // New rows seen so far, so that two alike in one file are noticed too.
+  const earlierNew: DscRecord[] = [];
+
   return rows.map((input) => {
     const errors: string[] = [];
-    const entity = resolveEntity(input, clientNames);
+    // "None" says there is no entity; otherwise it has to be one from the list.
+    const saysNone = input.entityName.toLowerCase() === "none";
+    const entity = saysNone
+      ? { code: "", name: "", warnings: [] as string[] }
+      : resolveEntity(input, clientNames);
     const warnings = [...entity.warnings];
+    if (!entity.code && entity.name) {
+      errors.push(`"${entity.name}" is not in the client list: ask a Manager to add it, or write None`);
+    }
     if (!input.partyName) errors.push("Party Name is missing");
     const date = (value: string, label: string) => {
       if (!value) return null;
@@ -424,19 +519,42 @@ export function checkDscRows(
     if (input.pin.length > 64) errors.push("The DSC PIN is too long");
     if (expiryState(expiryDate, today) === "expired") warnings.push("This DSC has expired");
 
-    const key = input.dscNo ? input.dscNo.toLowerCase() : keyOf(input.partyName, entity.name, expiryDate);
-    const earlier = seen.get(key);
+    // Numbers are given by the register. One in the file only points to an
+    // entry already there, and only if the name agrees.
+    const numbered = input.dscNo ? byNo.get(input.dscNo.toLowerCase()) : undefined;
+    if (numbered && input.partyName && !similarName(numbered.partyName, input.partyName)) {
+      errors.push(`${numbered.dscNo} is "${numbered.partyName}" in the register, not "${input.partyName}"`);
+    } else if (input.dscNo && !numbered) {
+      warnings.push(`${input.dscNo} is not in the register; numbers are given automatically`);
+    }
+    const key = keyOf(input.partyName, entity.name, expiryDate);
+    const existing = numbered ?? byKey.get(key);
+    const same = existing?.id ?? key;
+    const earlier = seen.get(same);
     if (earlier) errors.push(`Same as row ${earlier}`);
-    else seen.set(key, input.row);
-    const existing = input.dscNo ? byNo.get(input.dscNo.toLowerCase()) : byKey.get(key);
+    else seen.set(same, input.row);
     if (existing && norm(existing.partyName) !== norm(input.partyName)) {
       warnings.push(`${existing.dscNo} is "${existing.partyName}" in the register; this renames it`);
     }
 
-    const checked: CheckedDsc = { input, errors, warnings, existingId: existing?.id ?? "" };
+    let similar = false;
+    if (!existing && !errors.length) {
+      const near = findSimilar([...records, ...earlierNew], input.partyName, entity.name);
+      similar = near.length > 0;
+      for (const r of near.slice(0, 3)) {
+        const where = r.dscNo ? `${r.dscNo} is` : `Row ${r.id} is`;
+        warnings.push(`Similar name: ${where} "${r.partyName}" (${r.entityName || NO_ENTITY})`);
+      }
+      earlierNew.push({
+        id: String(input.row), dscNo: "", entityCode: entity.code || null, entityName: entity.name, partyName: input.partyName,
+        status: "IN", inwardDate: null, inwardBy: "", outwardDate: null, outwardBy: "", expiryDate, hasPin: false,
+      });
+    }
+
+    const checked: CheckedDsc = { input, errors, warnings, existingId: existing?.id ?? "", similar };
     if (!errors.length) {
       checked.fields = {
-        dscNo: existing?.dscNo ?? input.dscNo.slice(0, 30),
+        dscNo: existing?.dscNo ?? "",
         entityCode: entity.code,
         entityName: entity.name.slice(0, 200),
         partyName: input.partyName.slice(0, 120),
@@ -485,7 +603,7 @@ export function dscSheet(records: DscRecord[], pins?: Record<string, string>): W
       ...records.map((r) => [
         cell(r.dscNo),
         cell(r.entityCode ?? ""),
-        cell(r.entityName),
+        cell(r.entityName || NO_ENTITY),
         cell(r.partyName),
         { v: r.status, s: r.status === "IN" ? ("good" as const) : ("bad" as const) },
         date(r.inwardDate),
