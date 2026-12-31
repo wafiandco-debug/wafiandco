@@ -15,8 +15,10 @@ import {
   todayIST,
   type Board,
   type ExportRow,
+  type TaskDetail,
   type TaskSummary,
 } from "@/lib/tasks/rules";
+import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import GroupPicker from "./GroupPicker";
 import RepeatList from "./RepeatList";
@@ -31,6 +33,7 @@ export default function TaskBoard() {
   const [groupId, setGroupId] = useState("");
   const [search, setSearch] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [undoing, setUndoing] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -74,16 +77,36 @@ export default function TaskBoard() {
   );
   const openCount = board.tasks.filter((t) => t.status === "open").length;
 
+  // Yours to prepare, but with someone else for their step.
+  const away = (t: TaskSummary) => t.workerId === board.me.id && t.assigneeId !== board.me.id;
   const sections =
     view === "completed"
       ? [{ name: "Recently completed", tone: "text-navy", list: shown }]
-      : (
-          [
-            ["overdue", "Overdue", "text-red-600"],
-            ["today", "Due today", "text-amber-700"],
-            ["upcoming", "Upcoming", "text-navy"],
-          ] as const
-        ).map(([key, name, tone]) => ({ name, tone, list: shown.filter((t) => bucketOf(t.dueDate, board.today) === key) }));
+      : [
+          ...(
+            [
+              ["overdue", "Overdue", "text-red-600"],
+              ["today", "Due today", "text-amber-700"],
+              ["upcoming", "Upcoming", "text-navy"],
+            ] as const
+          ).map(([key, name, tone]) => ({ name, tone, list: shown.filter((t) => !away(t) && bucketOf(t.dueDate, board.today) === key) })),
+          { name: "With someone else for checking", tone: "text-navy/70", list: shown.filter(away) },
+        ];
+
+  async function undoTick(t: TaskSummary) {
+    setUndoing(t.id);
+    setError("");
+    try {
+      const { task } = await call<{ task: TaskDetail }>(`/api/staff/tasks/${t.id}`, "PATCH", { action: "tick", itemId: t.undo!.itemId, done: false });
+      if (task.assigneeId === board!.me.id) markSeen(board!.me.id, task.id);
+      await load();
+    } catch (err) {
+      // Reload first, since loading clears the message.
+      await load();
+      setError((err as Error).message);
+    }
+    setUndoing("");
+  }
 
   async function exportExcel() {
     setExporting(true);
@@ -108,15 +131,15 @@ export default function TaskBoard() {
   }
 
   const row = (t: TaskSummary) => (
-    <li key={t.id}>
+    <li key={t.id} className="rounded-xl border border-navy/10 bg-white transition-colors hover:border-saffron">
       <Link
         href={`/staff/tasks/${t.id}`}
-        className="flex flex-col gap-2 rounded-xl border border-navy/10 bg-white px-4 py-3 transition-colors hover:border-saffron sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+        className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
       >
         <span className="min-w-0">
           <span className="block break-words font-medium text-navy">{t.title}</span>
           <span className="block break-words text-sm text-navy/60">
-            {[t.clientName, groupPath(board.groups, t.groupId), manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : ""]
+            {[t.clientName, groupPath(board.groups, t.groupId), manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : away(t) && t.assigneeId ? `With ${names.get(t.assigneeId)}` : ""]
               .filter(Boolean)
               .join(" · ")}
           </span>
@@ -133,6 +156,18 @@ export default function TaskBoard() {
           </span>
         </span>
       </Link>
+      {t.undo && (
+        <div className="border-t border-navy/10 px-4 py-2">
+          <button
+            type="button"
+            disabled={undoing !== ""}
+            onClick={() => undoTick(t)}
+            className="block w-full break-words text-left text-xs font-medium text-navy/70 hover:text-saffron disabled:opacity-50"
+          >
+            {undoing === t.id ? "Undoing…" : <>↶ Undo last tick: <span className="font-normal">{t.undo.label}</span></>}
+          </button>
+        </div>
+      )}
     </li>
   );
 

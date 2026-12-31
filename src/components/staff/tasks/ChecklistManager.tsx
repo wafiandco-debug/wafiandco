@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { MAX_DEPTH, groupChain, isWithin, type Board, type Group, type Preset } from "@/lib/tasks/rules";
+import { MAX_DEPTH, groupChain, isWithin, type Board, type Group, type Person, type Preset, type Step } from "@/lib/tasks/rules";
 import { call } from "./api";
-import ItemsEditor from "./ItemsEditor";
+import ItemsEditor, { NEW_STEP } from "./ItemsEditor";
 
-type Lists = { groups: Group[]; presets: Preset[] };
-type Draft = { id?: string; groupId: string; name: string; items: string[] };
+type Lists = { groups: Group[]; presets: Preset[]; people: Person[] };
+type Draft = { id?: string; groupId: string; name: string; items: Step[] };
 type Naming = { mode: "add" | "rename"; groupId: string; name: string };
 
 const LINK = "font-medium text-navy hover:text-saffron";
@@ -42,7 +42,8 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
     setBusy(true);
     setError("");
     try {
-      setLists(await call("/api/staff/checklists", "POST", body));
+      const next = await call<Omit<Lists, "people">>("/api/staff/checklists", "POST", body);
+      setLists((prev) => ({ people: prev?.people ?? [], ...next }));
       setBusy(false);
       return true;
     } catch (err) {
@@ -60,7 +61,8 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
       className="my-2 rounded-xl border border-saffron/50 p-2 sm:p-4"
       onSubmit={async (e: FormEvent) => {
         e.preventDefault();
-        if (await act({ action: "save-preset", ...draft })) setDraft(null);
+        const saved = { ...draft, items: draft.items.map((s) => s.label), checkers: draft.items.map((s) => s.checkerId) };
+        if (await act({ action: "save-preset", ...saved })) setDraft(null);
       }}
     >
       <label className="block text-sm font-medium text-navy">
@@ -68,7 +70,7 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
         <input required autoFocus maxLength={100} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} className={INPUT} />
       </label>
       <p className="mb-2 mt-3 text-sm font-medium text-navy">Items</p>
-      <ItemsEditor items={draft.items} onChange={(items) => setDraft({ ...draft, items })} />
+      <ItemsEditor items={draft.items} onChange={(items) => setDraft({ ...draft, items })} people={lists?.people ?? []} canAssign={canEdit} />
       <div className="mt-4 flex flex-wrap gap-2">
         <button type="submit" disabled={busy} className={BTN}>
           Save checklist
@@ -118,7 +120,7 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
             {g.name} <span className="text-sm text-navy/40">({count})</span>
           </h2>
           <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-            <button type="button" className={LINK} onClick={() => setDraft({ groupId: g.id, name: "", items: [""] })}>
+            <button type="button" className={LINK} onClick={() => setDraft({ groupId: g.id, name: "", items: [NEW_STEP] })}>
               + Checklist
             </button>
             {depth < MAX_DEPTH && (
@@ -161,7 +163,9 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
                     </button>
                     {canEdit && (
                       <span className="flex shrink-0 gap-3 text-xs">
-                        <button type="button" className={LINK} onClick={() => setDraft({ ...p, items: [...p.items] })}>
+                        <button type="button" className={LINK} onClick={() =>
+                            setDraft({ id: p.id, groupId: p.groupId, name: p.name, items: p.items.map((label, i) => ({ label, checkerId: p.checkers[i] ?? null })) })
+                          }>
                           Edit
                         </button>
                         <button type="button" className={QUIET_LINK} disabled={busy} onClick={() => confirm(`Delete the checklist "${p.name}"?`) && act({ action: "delete-preset", id: p.id })}>
@@ -173,7 +177,14 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
                   {open === p.id && (
                     <ol className="mt-2 list-decimal space-y-1 pl-9 text-sm text-navy/70">
                       {p.items.map((item, i) => (
-                        <li key={i}>{item}</li>
+                        <li key={i}>
+                          {item}
+                          {p.checkers[i] && (
+                            <span className="ml-2 inline-block rounded-full bg-saffron/15 px-2 text-xs text-navy">
+                              {lists.people.find((x) => x.id === p.checkers[i])?.name ?? "a Manager"} only
+                            </span>
+                          )}
+                        </li>
                       ))}
                     </ol>
                   )}

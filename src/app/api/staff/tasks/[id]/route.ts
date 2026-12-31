@@ -13,8 +13,11 @@ export async function GET(req: Request, { params }: Params) {
 export async function PATCH(req: Request, { params }: Params) {
   const { id } = await params;
   return asStaff(req, async (db, me, body) => {
-    const result = await updateTask(db, me, id, body);
-    if ((body as { action?: string } | null)?.action === "transfer") after(() => notifyAssignee(db, me, id));
+    let passedOn = false;
+    const result = await updateTask(db, me, id, body, () => (passedOn = true));
+    // Sent after the reply, so ticking isn't held up.
+    if (passedOn) after(() => notifyAssignee(db, me, id, "A task is with you now"));
+    else if ((body as { action?: string } | null)?.action === "transfer") after(() => notifyAssignee(db, me, id));
     return result;
   });
 }

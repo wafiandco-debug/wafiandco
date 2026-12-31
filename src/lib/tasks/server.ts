@@ -6,6 +6,9 @@ import {
   canWorkOn,
   cleanItems,
   cleanNotes,
+  cleanSteps,
+  lockReason,
+  undoFor,
   cleanText,
   FREQUENCIES,
   comingPeriods,
@@ -32,6 +35,8 @@ import {
   type Preset,
   type Repeat,
   type Schedule,
+  type Step,
+  type TickState,
   type TaskDetail,
   type TaskSummary,
 } from "./rules";
@@ -101,11 +106,30 @@ async function loadGroups(db: SupabaseClient): Promise<Group[]> {
 
 async function loadPresets(db: SupabaseClient): Promise<Preset[]> {
   const rows = check(await db.from("checklist_presets").select("*").order("created_at").order("name")) as Row[];
-  return rows.map((p) => ({ id: p.id, groupId: p.group_id, name: p.name, items: cleanItems(p.items) }));
+  return rows.map((p) => {
+    const steps = cleanSteps(p.items, p.checkers);
+    return { id: p.id, groupId: p.group_id, name: p.name, items: steps.map((s) => s.label), checkers: steps.map((s) => s.checkerId) };
+  });
 }
 
-function summary(t: Row, series?: Row): TaskSummary {
-  const items: Row[] = t.task_checklist_items ?? [];
+// Who is looking, for working out what they may tick.
+type Viewer = { me: Me; people: Person[] };
+
+const tickState = (i: Row): TickState => ({
+  id: i.id,
+  label: i.label,
+  position: i.position,
+  done: i.done,
+  doneById: i.done_by_id ?? null,
+  doneBy: i.done_by_name,
+  doneAt: i.done_at,
+  checkerId: i.checker_id ?? null,
+});
+
+const tickStates = (t: Row) => ((t.task_checklist_items ?? []) as Row[]).map(tickState).sort((a, b) => a.position - b.position);
+
+function summary(t: Row, series: Row | undefined, viewer: Viewer | null, inList = true): TaskSummary {
+  const items = tickStates(t);
   return {
     id: t.id,
     title: t.title,
@@ -119,14 +143,16 @@ function summary(t: Row, series?: Row): TaskSummary {
     repeat: t.series_id ? (series ? scheduleOf(series).frequency : "monthly") : null,
     done: items.filter((i) => i.done).length,
     total: items.length,
+    workerId: t.worker_id ?? null,
+    undo: viewer && t.status === "open" ? undoFor(viewer.me, items, t.assignee_id, viewer.people, inList) : null,
   };
 }
 
-function detail(t: Row, series?: Row): TaskDetail {
-  const items = [...(t.task_checklist_items as Row[])].sort((a, b) => a.position - b.position);
+function detail(t: Row, series: Row | undefined, viewer: Viewer | null): TaskDetail {
+  const items = tickStates(t);
   const events = [...(t.task_events as Row[])].sort((a, b) => a.id - b.id);
   return {
-    ...summary(t, series),
+    ...summary(t, series, viewer, false),
     notes: t.notes,
     presetName: t.preset_name,
     createdBy: t.created_by_name,
@@ -134,7 +160,15 @@ function detail(t: Row, series?: Row): TaskDetail {
     completedBy: t.completed_by_name,
     repeating: Boolean(series?.active),
     schedule: series ? scheduleOf(series) : null,
-    items: items.map((i) => ({ id: i.id, label: i.label, done: i.done, doneBy: i.done_by_name, doneAt: i.done_at })),
+    items: items.map((i) => ({
+      id: i.id,
+      label: i.label,
+      done: i.done,
+      doneBy: i.doneBy,
+      doneAt: i.doneAt,
+      checkerId: i.checkerId,
+      locked: viewer ? lockReason(viewer.me, i, items, t.assignee_id, viewer.people) : null,
+    })),
     history: events.map((e) => ({ id: e.id, who: e.actor_name, kind: e.kind, detail: e.detail, at: e.created_at })),
   };
 }
@@ -145,16 +179,22 @@ async function addEvent(db: SupabaseClient, taskId: string, who: string, kind: s
 
 // Creates a task with its checklist. Returns null if this month's copy of a
 // repeating task already exists.
-async function insertTask(db: SupabaseClient, row: Row, items: string[]): Promise<string | null> {
+async function insertTask(db: SupabaseClient, row: Row, steps: Step[], people: Person[]): Promise<string | null> {
+  // If the first step is someone's to tick, the task starts with them.
+  const checker = people.find((p) => p.id === steps[0]?.checkerId && p.active);
+  if (checker && checker.id !== row.assignee_id) row = { ...row, assignee_id: checker.id, worker_id: row.assignee_id };
   const res = await db.from("tasks").insert(row).select("id").single();
   if (res.error?.code === "23505") return null;
-  const id = (check(res) as Row).id as string;
-  if (items.length) {
+  const id = ((row.worker_id ? checkCheckerWrite(res) : check(res)) as Row).id as string;
+  if (steps.length) {
+    // The checker column is only sent where it is used, so that tasks can still
+    // be made before the fifth script has added it.
     const { error } = await db
       .from("task_checklist_items")
-      .insert(items.map((label, position) => ({ task_id: id, position, label })));
+      .insert(steps.map((s, position) => ({ task_id: id, position, label: s.label, ...(s.checkerId ? { checker_id: s.checkerId } : {}) })));
     if (error) {
       await db.from("tasks").delete().eq("id", id);
+      if (steps.some((s) => s.checkerId)) checkCheckerWrite({ data: null, error });
       check({ data: null, error });
     }
   }
@@ -177,7 +217,8 @@ export async function generateRepeats(db: SupabaseClient, today = todayIST()): P
     .map((s) => ({ s, schedule: scheduleOf(s), periods: duePeriods(s.last_period, scheduleOf(s), today) }))
     .filter((d) => d.periods.length);
   if (!due.length) return [];
-  const active = new Set((await loadPeople(db)).filter((p) => p.active).map((p) => p.id));
+  const people = await loadPeople(db);
+  const active = new Set(people.filter((p) => p.active).map((p) => p.id));
   const made: string[] = [];
   for (const { s, schedule, periods } of due) {
     const assignee = active.has(s.assignee_id) ? s.assignee_id : null;
@@ -197,7 +238,8 @@ export async function generateRepeats(db: SupabaseClient, today = todayIST()): P
           series_id: s.id,
           period,
         },
-        cleanItems(s.items)
+        cleanSteps(s.items, s.checkers),
+        people
       );
       if (id) {
         await addEvent(db, id, "Repeating task", "created");
@@ -213,7 +255,7 @@ export async function generateRepeats(db: SupabaseClient, today = todayIST()): P
 const loadSeries = (db: SupabaseClient) =>
   readAll((from, to) => db.from("task_series").select("*").order("created_at").order("id").range(from, to));
 
-const LIST_COLUMNS = "*, task_checklist_items(done)";
+const LIST_COLUMNS = "*, task_checklist_items(*)";
 const FULL_COLUMNS = "*, task_checklist_items(*), task_events(*)";
 
 async function recentTransfers(db: SupabaseClient): Promise<Board["transfers"]> {
@@ -241,6 +283,21 @@ async function recentTransfers(db: SupabaseClient): Promise<Board["transfers"]> 
   }));
 }
 
+// Office staff see the tasks with them, and the ones they prepared that are now
+// with someone else for checking.
+const ownedBy = <Q extends { eq(c: string, v: string): Q; or(f: string): Q }>(q: Q, id: string, worker: boolean): Q =>
+  worker ? q.or(`assignee_id.eq.${id},worker_id.eq.${id}`) : q.eq("assignee_id", id);
+
+// The worker column arrives with the fifth script; until then, ask without it.
+async function withWorker<T>(read: (worker: boolean) => Promise<T>): Promise<T> {
+  try {
+    return await read(true);
+  } catch (err) {
+    if (err instanceof TaskError && err.status === 503) return read(false);
+    throw err;
+  }
+}
+
 export async function loadBoard(db: SupabaseClient, me: Me, onCreated?: (ids: string[]) => void): Promise<Board> {
   // Runs first, so repeating tasks that are due appear in the lists below.
   const created = await generateRepeats(db);
@@ -249,16 +306,18 @@ export async function loadBoard(db: SupabaseClient, me: Me, onCreated?: (ids: st
 
   // Everything else is read at the same time, not one after another.
   const [open, completed, transfers, people, groups, presets, series] = await Promise.all([
-    readAll((from, to) => {
-      let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "open");
-      if (mine) q = q.eq("assignee_id", me.id);
-      return q.order("due_date").order("id").range(from, to);
-    }),
-    (async () => {
+    withWorker((worker) =>
+      readAll((from, to) => {
+        let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "open");
+        if (mine) q = ownedBy(q, me.id, worker);
+        return q.order("due_date").order("id").range(from, to);
+      })
+    ),
+    withWorker(async (worker) => {
       let q = db.from("tasks").select(LIST_COLUMNS).eq("status", "completed");
-      if (mine) q = q.eq("assignee_id", me.id);
+      if (mine) q = ownedBy(q, me.id, worker);
       return check(await q.order("completed_at", { ascending: false }).range(0, 99)) as Row[];
-    })(),
+    }),
     mine ? Promise.resolve([] as Board["transfers"]) : recentTransfers(db),
     loadPeople(db),
     loadGroups(db),
@@ -284,16 +343,18 @@ export async function loadBoard(db: SupabaseClient, me: Me, onCreated?: (ids: st
         })
         .sort((a, b) => a.nextDate.localeCompare(b.nextDate) || a.title.localeCompare(b.title));
 
-  const tasks = [...open, ...completed].map((t) => summary(t, byId.get(t.series_id)));
+  const tasks = [...open, ...completed].map((t) => summary(t, byId.get(t.series_id), { me, people }));
   return { me, today: todayIST(), tasks, people, groups, presets, transfers, repeats };
 }
+
+const canOpen = (me: Me, t: Row) => canWorkOn(me.role, me.id, t.assignee_id) || t.worker_id === me.id;
 
 // Loads a task the person is allowed to open. Someone else's task looks the
 // same as a missing one.
 async function findTask(db: SupabaseClient, me: Me, id: string): Promise<Row> {
   if (!isUuid(id)) throw new TaskError(404, "Task not found.");
   const t = check(await db.from("tasks").select(FULL_COLUMNS).eq("id", id).maybeSingle()) as Row;
-  if (!t || !canWorkOn(me.role, me.id, t.assignee_id)) throw new TaskError(404, "Task not found.");
+  if (!t || !canOpen(me, t)) throw new TaskError(404, "Task not found.");
   return t;
 }
 
@@ -307,7 +368,58 @@ export async function getTask(db: SupabaseClient, me: Me, id: string) {
     loadPeople(db),
     loadGroups(db),
   ]);
-  return { me, task: detail(t, series), people, groups };
+  return { me, task: detail(t, series, { me, people }), people, groups };
+}
+
+// Puts the task with whoever its next step belongs to: the named checker, or
+// back with the person preparing it once the checking is done.
+async function allocate(db: SupabaseClient, me: Me, id: string, onHandOff?: (id: string) => void) {
+  const t = check(await db.from("tasks").select("*, task_checklist_items(*)").eq("id", id).maybeSingle()) as Row;
+  const next = t && tickStates(t).find((i) => !i.done);
+  if (!next) return;
+  const people = await loadPeople(db);
+  const active = (who: string | null) => people.find((p) => p.id === who && p.active);
+  const worker: string | null = t.worker_id ?? t.assignee_id;
+  const holder = next.checkerId ? active(next.checkerId)?.id : t.worker_id ? active(t.worker_id)?.id : undefined;
+  if (!holder || holder === t.assignee_id) return;
+  check(await db.from("tasks").update({ assignee_id: holder, worker_id: holder === worker ? null : worker }).eq("id", id));
+  const name = (who: string | null) => people.find((p) => p.id === who)?.name ?? "Unassigned";
+  await addEvent(db, id, me.name, "passed on", `${name(t.assignee_id)} → ${name(holder)}, for "${next.label}"`);
+  onHandOff?.(id);
+}
+
+export const CHECKER_SETUP_MESSAGE =
+  "Choosing who ticks an item isn't set up yet. Run supabase/task-manager-5.sql in the Supabase SQL Editor.";
+
+function checkCheckerWrite<T>(res: { data: T; error: { code?: string; message: string } | null }, duplicate?: string) {
+  if (["PGRST204", "42703"].includes(res.error?.code ?? "")) throw new TaskError(503, CHECKER_SETUP_MESSAGE);
+  return check(res, duplicate);
+}
+
+// Only Managers and Super Admins can be named to tick an item.
+function namedCheckers(steps: Step[], people: Person[]): Step[] {
+  for (const s of steps) {
+    if (s.checkerId && !people.some((p) => p.id === s.checkerId && p.active && canManage(p.role))) {
+      throw new TaskError(400, "Only a Manager or Super Admin can be chosen to tick an item.");
+    }
+  }
+  return steps;
+}
+
+// The steps of a new task. A Super Admin chooses who ticks each one; for a
+// Manager that comes from the checklist, whose named steps must stay.
+async function newSteps(db: SupabaseClient, me: Me, body: Row, people: Person[]): Promise<Step[]> {
+  const typed = cleanSteps(body?.items, isSuper(me.role) ? body?.checkers : []);
+  if (isSuper(me.role)) return namedCheckers(typed, people);
+  if (!isUuid(body?.presetId)) return typed;
+  const preset = check(await db.from("checklist_presets").select("*").eq("id", body.presetId).maybeSingle()) as Row;
+  const named = cleanSteps(preset?.items, preset?.checkers).filter((s) => s.checkerId);
+  for (const step of named) {
+    const match = typed.find((s) => s.label === step.label && !s.checkerId);
+    if (!match) throw new TaskError(403, `Only a Super Admin can change or remove "${step.label}".`);
+    match.checkerId = step.checkerId;
+  }
+  return typed;
 }
 
 async function activePerson(db: SupabaseClient, id: unknown): Promise<Person> {
@@ -397,17 +509,20 @@ export async function createTask(db: SupabaseClient, me: Me, body: Row, today = 
     preset_name: cleanText(body?.presetName, 100),
     assignee_id: assignee.id,
   };
-  const items = cleanItems(body?.items);
+  const people = await loadPeople(db);
+  const steps = await newSteps(db, me, body, people);
+  const items = steps.map((s) => s.label);
 
   let seriesId: string | null = null;
   let period: string | null = null;
   if (schedule) {
     if (createNow) period = periodStart(legacy ? dueDate : today, schedule.frequency);
     const last = period ?? startingPeriod(schedule, today);
-    const s = checkScheduleWrite(
+    const checkers = steps.some((x) => x.checkerId) ? { checkers: steps.map((x) => x.checkerId) } : {};
+    const s = (steps.some((x) => x.checkerId) ? checkCheckerWrite : checkScheduleWrite)(
       await db
         .from("task_series")
-        .insert({ ...shared, items, ...scheduleColumns(schedule), last_period: last })
+        .insert({ ...shared, items, ...checkers, ...scheduleColumns(schedule), last_period: last })
         .select("id")
         .single()
     ) as Row;
@@ -418,12 +533,13 @@ export async function createTask(db: SupabaseClient, me: Me, body: Row, today = 
 
   let id: string | null;
   try {
-    id = await insertTask(db, { ...shared, due_date: dueDate, created_by_name: me.name, series_id: seriesId, period }, items);
+    id = await insertTask(db, { ...shared, due_date: dueDate, created_by_name: me.name, series_id: seriesId, period }, steps, people);
   } catch (err) {
     if (seriesId) await db.from("task_series").delete().eq("id", seriesId);
     throw err;
   }
-  await addEvent(db, id!, me.name, "created", `Assigned to ${assignee.name}`);
+  const first = people.find((p) => p.id === steps[0]?.checkerId && p.active && p.id !== assignee.id);
+  await addEvent(db, id!, me.name, "created", `Assigned to ${assignee.name}${first ? `; first step with ${first.name}` : ""}`);
   return { id: id! };
 }
 
@@ -455,10 +571,13 @@ export async function repeatAction(db: SupabaseClient, me: Me, body: Row, today 
   return { ok: true };
 }
 
-export async function updateTask(db: SupabaseClient, me: Me, id: string, body: Row) {
+export async function updateTask(db: SupabaseClient, me: Me, id: string, body: Row, onHandOff?: (id: string) => void) {
   const t = await findTask(db, me, id);
   const action = cleanText(body?.action, 30);
   const items = t.task_checklist_items as Row[];
+  // Someone who only prepared it can look, and take back their own ticks.
+  const holding = canWorkOn(me.role, me.id, t.assignee_id);
+  const withOther = "This task is with someone else now.";
 
   if (action === "reopen") {
     requireManager(me);
@@ -483,32 +602,51 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
     if (!item) throw new TaskError(404, "That checklist item no longer exists.");
     const done = body?.done === true;
     if (item.done !== done) {
+      const all = tickStates(t);
+      const locked = lockReason(me, all.find((i) => i.id === item.id)!, all, t.assignee_id, await loadPeople(db));
+      if (locked) throw new TaskError(403, `${locked}.`);
       check(
         await db
           .from("task_checklist_items")
-          .update({ done, done_by_name: done ? me.name : null, done_at: done ? new Date().toISOString() : null })
+          .update({
+            done,
+            done_by_name: done ? me.name : null,
+            done_at: done ? new Date().toISOString() : null,
+            ...("done_by_id" in item ? { done_by_id: done ? me.id : null } : {}),
+          })
           .eq("id", item.id)
       );
       await addEvent(db, id, me.name, done ? "ticked" : "unticked", item.label);
+      await allocate(db, me, id, onHandOff);
     }
     return getTask(db, me, id);
   }
 
   if (action === "transfer") {
+    if (!holding) throw new TaskError(403, withOther);
     const to = await activePerson(db, body?.toId);
     if (to.id === t.assignee_id) throw new TaskError(400, `The task is already with ${to.name}.`);
     const from = (await loadPeople(db)).find((p) => p.id === t.assignee_id)?.name ?? "Unassigned";
     const note = cleanText(body?.note, 300);
-    check(await db.from("tasks").update({ assignee_id: to.id }).eq("id", id));
+    // Whoever it is handed to now prepares it, unless the next step is theirs to check.
+    const next = tickStates(t).find((i) => !i.done);
+    const keepWorker = next?.checkerId === to.id;
+    check(
+      await db
+        .from("tasks")
+        .update({ assignee_id: to.id, ...("worker_id" in t && !keepWorker ? { worker_id: null } : {}) })
+        .eq("id", id)
+    );
     if (body?.future === true && t.series_id && canManage(me.role)) {
       check(await db.from("task_series").update({ assignee_id: to.id }).eq("id", t.series_id));
     }
     await addEvent(db, id, me.name, "transferred", `${from} → ${to.name}${note ? `: ${note}` : ""}`);
     // Office staff can no longer open a task they've handed over.
-    return canWorkOn(me.role, me.id, to.id) ? getTask(db, me, id) : { transferred: true };
+    return canOpen(me, { ...t, assignee_id: to.id, worker_id: keepWorker ? t.worker_id : null }) ? getTask(db, me, id) : { transferred: true };
   }
 
   if (action === "complete") {
+    if (!holding) throw new TaskError(403, withOther);
     const left = items.filter((i) => !i.done).length;
     if (left) throw new TaskError(400, `Tick every checklist item first (${left} left).`);
     check(
@@ -531,11 +669,34 @@ export async function updateTask(db: SupabaseClient, me: Me, id: string, body: R
     const position = items.reduce((max, i) => Math.max(max, i.position + 1), 0);
     check(await db.from("task_checklist_items").insert({ task_id: id, position, label }));
     await addEvent(db, id, me.name, "edited", `Added item: ${label}`);
+    await allocate(db, me, id, onHandOff);
   } else if (action === "remove-item") {
     const item = items.find((i) => i.id === body?.itemId);
     if (!item) throw new TaskError(404, "That checklist item no longer exists.");
+    if (item.checker_id && !isSuper(me.role)) {
+      throw new TaskError(403, "Only a Super Admin can remove an item that a set person ticks.");
+    }
     check(await db.from("task_checklist_items").delete().eq("id", item.id));
     await addEvent(db, id, me.name, "edited", `Removed item: ${item.label}`);
+    await allocate(db, me, id, onHandOff);
+  } else if (action === "set-checker") {
+    if (!isSuper(me.role)) throw new TaskError(403, "Only a Super Admin can choose who ticks an item.");
+    const item = items.find((i) => i.id === body?.itemId);
+    if (!item) throw new TaskError(404, "That checklist item no longer exists.");
+    const people = await loadPeople(db);
+    const [step] = namedCheckers(cleanSteps([item.label], [body?.checkerId || null]), people);
+    checkCheckerWrite(await db.from("task_checklist_items").update({ checker_id: step.checkerId }).eq("id", item.id).select("id"));
+    // Later copies of a repeating task follow the same choice.
+    if (t.series_id) {
+      const s = check(await db.from("task_series").select("*").eq("id", t.series_id).maybeSingle()) as Row;
+      if (s) {
+        const steps = cleanSteps(s.items, s.checkers).map((x) => (x.label === item.label ? { ...x, checkerId: step.checkerId } : x));
+        checkCheckerWrite(await db.from("task_series").update({ checkers: steps.map((x) => x.checkerId) }).eq("id", s.id).select("id"));
+      }
+    }
+    const who = people.find((p) => p.id === step.checkerId)?.name ?? "whoever has the task";
+    await addEvent(db, id, me.name, "edited", `"${item.label}" to be ticked by ${who}`);
+    await allocate(db, me, id, onHandOff);
   } else if (action === "edit") {
     const title = cleanText(body?.title, 200);
     if (!title) throw new TaskError(400, "Enter a task title.");
@@ -604,19 +765,25 @@ export async function checklistAction(db: SupabaseClient, me: Me, body: Row) {
     check(await db.from("task_groups").delete().eq("id", body.id));
   } else if (action === "save-preset") {
     const name = cleanText(body?.name, 100);
-    const items = cleanItems(body?.items);
+    // Only a Super Admin chooses who ticks each item.
+    const steps = namedCheckers(cleanSteps(body?.items, isSuper(me.role) ? body?.checkers : []), await loadPeople(db));
+    const items = steps.map((s) => s.label);
     const groupId = await groupOrNull(db, body?.groupId);
     if (!groupId || !name || !items.length) {
       throw new TaskError(400, "A checklist needs a group, a name and at least one item.");
     }
     const row = { group_id: groupId, name, items };
+    const checkers = steps.map((s) => s.checkerId);
+    const named = checkers.some(Boolean);
     const taken = "This group already has a checklist with that name.";
-    if (body?.id) {
-      if (!isUuid(body.id)) throw new TaskError(400, "Choose a checklist.");
-      check(await db.from("checklist_presets").update(row).eq("id", body.id), taken);
-    } else {
-      check(await db.from("checklist_presets").insert(row), taken);
-    }
+    if (body?.id && !isUuid(body.id)) throw new TaskError(400, "Choose a checklist.");
+    const write = (value: Row) =>
+      body?.id ? db.from("checklist_presets").update(value).eq("id", body.id) : db.from("checklist_presets").insert(value);
+    // Always sent when editing, so that a name can be taken off again.
+    const res = await write(named || body?.id ? { ...row, checkers } : row);
+    // Before the fifth script there is no such column: save without it if unused.
+    if (!named && ["PGRST204", "42703"].includes(res.error?.code ?? "")) check(await write(row), taken);
+    else checkCheckerWrite(res, taken);
   } else if (action === "delete-preset") {
     if (!isUuid(body?.id)) throw new TaskError(400, "Choose a checklist.");
     check(await db.from("checklist_presets").delete().eq("id", body.id));
@@ -628,17 +795,21 @@ export async function checklistAction(db: SupabaseClient, me: Me, body: Row) {
 
 /** Everything the person can see, for the Excel backup. */
 export async function exportTasks(db: SupabaseClient, me: Me): Promise<ExportRow[]> {
-  const rows = await readAll((from, to) => {
-    let q = db.from("tasks").select(FULL_COLUMNS);
-    if (!canManage(me.role)) q = q.eq("assignee_id", me.id);
-    return q.order("created_at").order("id").range(from, to);
-  });
-  const people = new Map((await loadPeople(db)).map((p) => [p.id, p.name]));
+  const rows = await withWorker((worker) =>
+    readAll((from, to) => {
+      let q = db.from("tasks").select(FULL_COLUMNS);
+      if (!canManage(me.role)) q = ownedBy(q, me.id, worker);
+      return q.order("created_at").order("id").range(from, to);
+    })
+  );
+  const everyone = await loadPeople(db);
+  const people = new Map(everyone.map((p) => [p.id, p.name]));
   const groups = await loadGroups(db);
   const series = new Map((await loadSeries(db)).map((s) => [s.id, s]));
   return rows.map((t) => ({
-    ...detail(t, series.get(t.series_id)),
+    ...detail(t, series.get(t.series_id), { me, people: everyone }),
     groupName: groupPath(groups, t.group_id),
     assigneeName: people.get(t.assignee_id) ?? "Unassigned",
+    checkerNames: tickStates(t).map((i) => (i.checkerId ? (people.get(i.checkerId) ?? "") : "")),
   }));
 }

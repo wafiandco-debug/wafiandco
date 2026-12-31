@@ -41,6 +41,13 @@ export interface Preset {
   groupId: string;
   name: string;
   items: string[];
+  /** One entry per item: who must tick it, or null for whoever has the task. */
+  checkers: (string | null)[];
+}
+/** A checklist line while it is being written. */
+export interface Step {
+  label: string;
+  checkerId: string | null;
 }
 export interface TaskSummary {
   id: string;
@@ -57,6 +64,10 @@ export interface TaskSummary {
   repeat: Frequency | null;
   done: number;
   total: number;
+  /** Who prepares the task, while it is with someone else for their step. */
+  workerId: string | null;
+  /** The latest tick, when the signed-in person may take it back. */
+  undo: { itemId: string; label: string } | null;
 }
 export interface TaskItem {
   id: string;
@@ -64,6 +75,9 @@ export interface TaskItem {
   done: boolean;
   doneBy: string | null;
   doneAt: string | null;
+  checkerId: string | null;
+  /** Why the signed-in person can't change this tick, or null if they can. */
+  locked: string | null;
 }
 export interface TaskEvent {
   id: number;
@@ -111,6 +125,8 @@ export interface Repeat extends Schedule {
 export interface ExportRow extends TaskDetail {
   groupName: string;
   assigneeName: string;
+  /** For each item, who must tick it, or "". */
+  checkerNames: string[];
 }
 
 // ---------- dates (all in Indian time) ----------
@@ -290,3 +306,81 @@ export const groupPath = (groups: Group[], id: string | null | undefined) =>
 /** Is `id` the group `ancestorId`, or somewhere inside it? */
 export const isWithin = (groups: Group[], id: string | null, ancestorId: string) =>
   groupChain(groups, id).some((g) => g.id === ancestorId);
+
+// ---------- who ticks what ----------
+// An item can name the person who must tick it. That step, and anything after
+// it, waits for them.
+
+/** A checklist line as the permission rules see it. */
+export interface TickState {
+  id: string;
+  label: string;
+  position: number;
+  done: boolean;
+  doneById: string | null;
+  doneBy: string | null;
+  doneAt: string | null;
+  checkerId: string | null;
+}
+
+export function cleanSteps(items: unknown, checkers: unknown): Step[] {
+  if (!Array.isArray(items)) return [];
+  const who = Array.isArray(checkers) ? checkers : [];
+  return items
+    .map((x, i) => ({ label: cleanText(x, 200), checkerId: isUuid(who[i]) ? who[i] : null }))
+    .filter((s) => s.label)
+    .slice(0, MAX_ITEMS);
+}
+
+const personName = (people: Person[], id: string | null) => people.find((p) => p.id === id)?.name ?? "a Manager";
+
+const tickedByMe = (me: Me, i: TickState) => i.done && (i.doneById ? i.doneById === me.id : i.doneBy === me.name);
+
+function mayTick(me: Me, item: TickState, holderId: string | null, people: Person[]) {
+  if (isSuper(me.role)) return true;
+  if (!item.checkerId) return canManage(me.role) || holderId === me.id;
+  if (item.checkerId === me.id) return true;
+  // A named person who has been deactivated mustn't block the work for ever.
+  return canManage(me.role) && !people.some((p) => p.id === item.checkerId && p.active);
+}
+
+/** Why `me` can't tick (or untick) this item, or null if they can. */
+export function lockReason(me: Me, item: TickState, items: TickState[], holderId: string | null, people: Person[]): string | null {
+  // People can always take back their own tick, even after the task has moved on.
+  if (!mayTick(me, item, holderId, people) && !tickedByMe(me, item)) {
+    if (item.checkerId) return `Only ${personName(people, item.checkerId)} can tick this`;
+    return `With ${personName(people, holderId)} now`;
+  }
+  const gate = items.find(
+    (o) =>
+      o.checkerId &&
+      (item.done ? o.position > item.position && o.done : o.position < item.position && !o.done) &&
+      !mayTick(me, o, holderId, people)
+  );
+  if (!gate) return null;
+  const who = personName(people, gate.checkerId);
+  return item.done ? `${who} has already checked a later step` : `Waiting for ${who}`;
+}
+
+/** The most recent tick on a task. */
+export function lastTick(items: TickState[]): TickState | null {
+  let last: TickState | null = null;
+  for (const i of items) {
+    if (!i.done) continue;
+    const later = !last || (i.doneAt ?? "") > (last.doneAt ?? "") || (i.doneAt === last.doneAt && i.position > last.position);
+    if (later) last = i;
+  }
+  return last;
+}
+
+/**
+ * The latest tick, if `me` may take it back. In the task list it is offered only
+ * for your own tick or a task that is with you, so managers aren't shown the
+ * button on everyone's work.
+ */
+export function undoFor(me: Me, items: TickState[], holderId: string | null, people: Person[], inList: boolean) {
+  const last = lastTick(items);
+  if (!last || lockReason(me, last, items, holderId, people)) return null;
+  if (inList && !tickedByMe(me, last) && holderId !== me.id) return null;
+  return { itemId: last.id, label: last.label };
+}

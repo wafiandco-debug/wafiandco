@@ -19,6 +19,7 @@ import {
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import GroupPicker from "./GroupPicker";
+import { CheckerSelect } from "./ItemsEditor";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
 
 type Data = { me: Me; task: TaskDetail; people: Person[]; groups: Group[] };
@@ -34,6 +35,8 @@ export default function TaskView({ id }: { id: string }) {
   const [future, setFuture] = useState(false);
   const [newItem, setNewItem] = useState("");
   const [editing, setEditing] = useState(false);
+  const [assigning, setAssigning] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -52,12 +55,17 @@ export default function TaskView({ id }: { id: string }) {
   async function act(body: Record<string, unknown>): Promise<boolean> {
     setBusy(true);
     setError("");
+    setNotice("");
     try {
       const next = await call<Data | { transferred: true }>(url, "PATCH", body);
       if ("transferred" in next) router.push("/staff/tasks");
       else {
-        // Taking a task over yourself shouldn't pop up as news.
-        if (body.action === "transfer" && body.toId === next.me.id) markSeen(next.me.id, next.task.id);
+        // A task that comes to you by your own action shouldn't pop up as news.
+        const to = next.task.assigneeId;
+        if (to === next.me.id) markSeen(next.me.id, next.task.id);
+        if (body.action !== "transfer" && data && to !== data.task.assigneeId) {
+          setNotice(`Passed to ${next.people.find((p) => p.id === to)?.name ?? "someone else"}.`);
+        }
         setData(next);
       }
       setBusy(false);
@@ -102,7 +110,12 @@ export default function TaskView({ id }: { id: string }) {
   const manager = canManage(me.role);
   const open = task.status === "open";
   const left = task.total - task.done;
-  const holder = people.find((p) => p.id === task.assigneeId)?.name ?? "Unassigned";
+  const nameOf = (id: string | null) => people.find((p) => p.id === id)?.name;
+  const holder = nameOf(task.assigneeId) ?? "Unassigned";
+  // False for someone who prepared it while it is with another person.
+  const holding = manager || task.assigneeId === me.id;
+  const preparer = task.workerId !== task.assigneeId ? nameOf(task.workerId) : undefined;
+  const nextStep = task.items.find((i) => !i.done);
   const group = groupPath(groups, task.groupId);
 
   return (
@@ -122,7 +135,7 @@ export default function TaskView({ id }: { id: string }) {
 
       <dl className={`${CARD} mt-5 grid grid-cols-2 gap-4 !p-4 text-sm sm:grid-cols-4`}>
         {[
-          ["With", holder],
+          ["With", preparer ? `${holder} (prepared by ${preparer})` : holder],
           ["Due", formatDate(task.dueDate)],
           ["Created by", task.createdBy],
           task.completedAt
@@ -143,6 +156,12 @@ export default function TaskView({ id }: { id: string }) {
       </dl>
 
       {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
+      {notice && <p role="status" className="staff-appear mt-4 text-sm font-medium text-emerald-700">{notice}</p>}
+      {open && !holding && (
+        <p className="mt-4 rounded-xl border border-saffron/40 bg-saffron/10 px-4 py-3 text-sm text-navy">
+          This is with {holder} now{nextStep ? `, for "${nextStep.label}"` : ""}. You can still take back your own tick.
+        </p>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <section className={`${CARD} min-w-0 lg:col-span-2`}>
@@ -150,14 +169,23 @@ export default function TaskView({ id }: { id: string }) {
             Checklist {task.total > 0 && <span className="text-sm text-navy/50">({task.done} of {task.total} done)</span>}
           </h2>
           {task.total === 0 && <p className="mt-2 text-sm text-navy/60">This task has no checklist.</p>}
+          {isSuper(me.role) && open && task.total > 0 && (
+            <div className="mt-2">
+              <button type="button" aria-pressed={assigning} className="text-xs font-medium text-navy underline underline-offset-2 hover:text-saffron" onClick={() => setAssigning((v) => !v)}>
+                {assigning ? "Done choosing" : "Choose who ticks each item"}
+              </button>
+              {assigning && task.repeating && <span className="ml-2 text-xs text-navy/50">Future repeats use your choice too.</span>}
+            </div>
+          )}
           <ul className="mt-3 space-y-1">
             {task.items.map((item) => (
               <li key={item.id} className="flex items-start gap-2">
-                <label className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-lg px-2 py-2 hover:bg-navy/5">
+                <div className="min-w-0 flex-1">
+                <label className={`flex items-start gap-3 rounded-lg px-2 py-2 ${item.locked || !open ? "" : "cursor-pointer hover:bg-navy/5"}`}>
                   <input
                     type="checkbox"
                     checked={item.done}
-                    disabled={busy || !open}
+                    disabled={busy || !open || item.locked !== null}
                     onChange={(e) => act({ action: "tick", itemId: item.id, done: e.target.checked })}
                     className="mt-0.5 h-5 w-5 shrink-0 accent-emerald-600"
                   />
@@ -168,9 +196,24 @@ export default function TaskView({ id }: { id: string }) {
                         {item.doneBy}, {formatDateTime(item.doneAt)}
                       </span>
                     )}
+                    {item.checkerId && !item.done && (
+                      <span className="mt-0.5 inline-block rounded-full bg-saffron/15 px-2 py-0.5 text-xs text-navy">
+                        {item.checkerId === me.id ? "For you to tick" : `${nameOf(item.checkerId) ?? "A Manager"} ticks this`}
+                      </span>
+                    )}
+                    {/* "With someone else" is said once, above the list. */}
+                    {open && item.locked && !item.checkerId && !item.locked.startsWith("With ") && (
+                      <span className="block text-xs text-navy/50">{item.locked}</span>
+                    )}
                   </span>
                 </label>
-                {manager && open && (
+                {assigning && open && (
+                  <div className="pb-2 pl-2 sm:pl-10">
+                    <CheckerSelect people={people} value={item.checkerId} disabled={busy} label={`Who ticks ${item.label}`} onChange={(checkerId) => act({ action: "set-checker", itemId: item.id, checkerId })} />
+                  </div>
+                )}
+                </div>
+                {manager && open && (!item.checkerId || isSuper(me.role)) && (
                   <button
                     type="button"
                     aria-label={`Remove ${item.label}`}
@@ -198,12 +241,19 @@ export default function TaskView({ id }: { id: string }) {
               </button>
             </form>
           )}
-          {open && (
+          {open && (holding || task.undo) && (
             <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-navy/10 pt-4">
-              <button type="button" disabled={busy || left > 0} onClick={() => act({ action: "complete" })} className={BTN}>
-                Mark as completed
-              </button>
-              {left > 0 && <span className="text-sm text-navy/60">Tick the remaining {left} to complete.</span>}
+              {holding && (
+                <button type="button" disabled={busy || left > 0} onClick={() => act({ action: "complete" })} className={BTN}>
+                  Mark as completed
+                </button>
+              )}
+              {task.undo && (
+                <button type="button" disabled={busy} title={task.undo.label} onClick={() => act({ action: "tick", itemId: task.undo!.itemId, done: false })} className={BTN_QUIET}>
+                  ↶ Undo last tick
+                </button>
+              )}
+              {holding && left > 0 && <span className="text-sm text-navy/60">Tick the remaining {left} to complete.</span>}
             </div>
           )}
           {!open && manager && (
@@ -216,7 +266,7 @@ export default function TaskView({ id }: { id: string }) {
         </section>
 
         <div className="min-w-0 space-y-6">
-          {open && (
+          {open && holding && (
             <form
               className={CARD}
               onSubmit={async (e: FormEvent) => {

@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { ROLE_LABELS, type Board } from "@/lib/tasks/rules";
+import { ROLE_LABELS, isSuper, type Board, type Step } from "@/lib/tasks/rules";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import ClientPicker, { type ClientChoice } from "./ClientPicker";
@@ -25,7 +25,7 @@ export default function TaskForm({
   const [client, setClient] = useState<ClientChoice>({ code: null, name: "" });
   const [groupId, setGroupId] = useState("");
   const [presetId, setPresetId] = useState("");
-  const [items, setItems] = useState<string[]>([]);
+  const [items, setItems] = useState<Step[]>([]);
   const [assigneeId, setAssigneeId] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [repeats, setRepeats] = useState(false);
@@ -50,7 +50,7 @@ export default function TaskForm({
   function choosePreset(id: string) {
     setPresetId(id);
     const preset = board.presets.find((p) => p.id === id);
-    setItems(preset ? [...preset.items] : []);
+    setItems(preset ? preset.items.map((label, i) => ({ label, checkerId: preset.checkers[i] ?? null })) : []);
     // Fills the title, unless the person has typed their own.
     if (!title || title === chosen?.name) setTitle(preset?.name ?? "");
   }
@@ -68,7 +68,9 @@ export default function TaskForm({
         clientName: client.name,
         groupId: chosen?.groupId ?? groupId,
         presetName: chosen?.name ?? "",
-        items,
+        presetId: chosen?.id ?? "",
+        items: items.map((s) => s.label),
+        checkers: items.map((s) => s.checkerId),
         assigneeId,
         dueDate: repeats && !createNow ? "" : dueDate,
         repeat: repeat && { ...repeat, createNow },
@@ -155,7 +157,7 @@ export default function TaskForm({
         <p className="mb-2 text-sm font-medium text-navy">
           Checklist items {presetId && <span className="font-normal text-navy/50">(change them for this task if needed)</span>}
         </p>
-        <ItemsEditor items={items} onChange={setItems} />
+        <ItemsEditor items={items} onChange={setItems} people={board.people} canAssign={isSuper(board.me.role)} />
       </div>
       <label className="text-sm font-medium text-navy sm:col-span-2">
         Notes (optional)

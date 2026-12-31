@@ -49,9 +49,9 @@ function fakeDb() {
     task_series: () => ({ id: uid(), active: true }),
     tasks: () => ({
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
-      completed_by_name: null, client_code: null, series_id: null, period: null, created_at: new Date().toISOString(),
+      completed_by_name: null, client_code: null, series_id: null, period: null, worker_id: null, created_at: new Date().toISOString(),
     }),
-    task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null }),
+    task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null, done_by_id: null, checker_id: null }),
     task_events: () => ({ id: ++seq, created_at: new Date().toISOString() }),
   };
   const unique: Record<string, string[]> = {
@@ -131,8 +131,10 @@ function fakeDb() {
       select: (c = "*", o?: { count?: string }) => ((columns = c), (counting = Boolean(o?.count)), q),
       upsert: (p: unknown, o: { onConflict: string }) => ((op = "upsert"), (payload = p), (conflict = o.onConflict), q),
       or: (expr: string) => {
-        const parts = expr.split(",").map((x) => x.split(".ilike."));
-        filters.push((r) => parts.map(([c, v]) => String(r[c]).toLowerCase().includes(v.replace(/%/g, "").toLowerCase())).some(Boolean));
+        const parts = expr.split(",").map((x) => x.split(/\.(ilike|eq)\./));
+        filters.push((r) =>
+          parts.some(([c, op, v]) => (op === "eq" ? r[c] === v : String(r[c]).toLowerCase().includes(v.replace(/%/g, "").toLowerCase())))
+        );
         return q;
       },
       insert: (p: unknown) => ((op = "insert"), (payload = p), q),
@@ -446,6 +448,100 @@ async function main() {
   const given = await T.createTask(cl.db, lead, { title: "For junior", clientCode: "N1", assigneeId: junior.id });
   const mine = (await myAssignments(cl.db, junior)).tasks;
   eq([mine.some((t) => t.id === given.id && t.clientName === "Nova"), (await myAssignments(cl.db, lead)).tasks.some((t) => t.id === given.id)], [true, false], "pop-up list is your own tasks");
+
+  // ---------- who ticks each item, hand-off and undo ----------
+  {
+  const h = fakeDb();
+  const owner2 = person(h.tables, "Principal", "super_admin");
+  const mA = person(h.tables, "Manager A", "manager");
+  const mB = person(h.tables, "Manager B", "manager");
+  const art = person(h.tables, "Article", "staff");
+  const other = person(h.tables, "Other", "staff");
+  h.tables.clients.push({ client_code: "C1", name: "Client One", constitution: "", joined_year: null });
+  const grp = (await T.checklistAction(h.db, owner2, { action: "add-group", name: "GST" })).groups[0];
+  const labels = ["Draft prepared and sent", "Draft verified by Manager", "Return filed"];
+  const save = { action: "save-preset", groupId: grp.id, name: "GSTR-3B", items: labels, checkers: [null, mA.id, null] };
+  await rejects(T.checklistAction(h.db, owner2, { ...save, checkers: [null, art.id, null] }), 400, "only a manager can be named");
+  const made = (await T.checklistAction(h.db, owner2, save)).presets[0];
+  eq(made.checkers, [null, mA.id, null], "checklist remembers who ticks each item");
+  const byManager = (await T.checklistAction(h.db, mA, { ...save, name: "By manager" })).presets.find((p) => p.name === "By manager")!;
+  eq(byManager.checkers, [null, null, null], "a Manager cannot name checkers");
+
+  const order = { title: "GSTR-3B", clientCode: "C1", groupId: grp.id, presetId: made.id, items: labels, assigneeId: art.id, dueDate: "2099-01-20" };
+  await rejects(T.createTask(h.db, mB, { ...order, items: [labels[0], labels[2]] }), 403, "a Manager cannot drop a checked step");
+  const byB = await T.createTask(h.db, mB, { ...order, checkers: [mB.id, mB.id, mB.id] });
+  const rowsOf = (tid: string) => h.tables.task_checklist_items.filter((i) => i.task_id === tid).sort((a, b) => a.position - b.position);
+  eq(rowsOf(byB.id).map((i) => i.checker_id), [null, mA.id, null], "a Manager's task takes the checklist's names");
+  const chosen = await T.createTask(h.db, owner2, { ...order, checkers: [null, mB.id, null] });
+  eq(rowsOf(chosen.id).map((i) => i.checker_id), [null, mB.id, null], "a Super Admin picks a different manager for this task");
+
+  const tid = chosen.id;
+  const rowTask = () => h.tables.tasks.find((t) => t.id === tid)!;
+  const item = (n: number) => rowsOf(tid)[n].id;
+  const held = () => [rowTask().assignee_id, rowTask().worker_id ?? null];
+  const passes: string[] = [];
+  const act = (who: Me, body: Row) => T.updateTask(h.db, who, tid, body, (x) => passes.push(x));
+  const view = async (who: Me) => (await T.getTask(h.db, who, tid)).task;
+
+  await rejects(act(art, { action: "tick", itemId: item(2), done: true }), 403, "a later step waits for the checker");
+  await rejects(act(art, { action: "tick", itemId: item(1), done: true }), 403, "the article cannot tick the manager's step");
+  await act(art, { action: "tick", itemId: item(0), done: true });
+  eq([held(), passes.length], [[mB.id, art.id], 1], "the task moves to the named manager and is announced");
+  const seen = await view(art);
+  eq([seen.undo?.label, seen.items[1].locked, seen.items[0].locked], [labels[0], "Only Manager B can tick this", null], "the article can still see it and undo");
+  eq((await T.loadBoard(h.db, art)).tasks.filter((t) => t.id === tid).map((t) => [t.undo?.label, t.workerId]), [[labels[0], art.id]], "and finds it in the list with Undo");
+  eq((await T.loadBoard(h.db, other)).tasks.length, 0, "others see nothing");
+  await rejects(act(art, { action: "transfer", toId: other.id }), 403, "cannot transfer while someone else has it");
+  await rejects(act(mA, { action: "tick", itemId: item(1), done: true }), 403, "another manager cannot tick B's step");
+
+  await act(art, { action: "tick", itemId: item(0), done: false });
+  eq(held(), [art.id, null], "undo brings it back to the article");
+  await act(art, { action: "tick", itemId: item(0), done: true });
+  await act(mB, { action: "tick", itemId: item(0), done: false });
+  eq(held(), [art.id, null], "the manager's undo sends it back for correction");
+  await act(art, { action: "tick", itemId: item(0), done: true });
+  await act(mB, { action: "tick", itemId: item(1), done: true });
+  eq(held(), [art.id, null], "after checking it goes back to the article");
+  eq((await view(art)).undo, null, "the article cannot undo the manager's tick");
+  await rejects(act(art, { action: "tick", itemId: item(1), done: false }), 403, "nor untick it");
+  await rejects(act(art, { action: "tick", itemId: item(0), done: false }), 403, "nor change what was already checked");
+  await act(mB, { action: "tick", itemId: item(1), done: false });
+  eq(held(), [mB.id, art.id], "the manager's undo brings it back to them");
+  await act(mB, { action: "tick", itemId: item(1), done: true });
+  await act(art, { action: "tick", itemId: item(2), done: true });
+  await act(art, { action: "complete" });
+  eq([rowTask().status, (await view(art)).undo], ["completed", null], "completed; no undo until reopened");
+
+  // Only one button per own tick in the list, not on everyone's work.
+  const listed = async (who: Me) => (await T.loadBoard(h.db, who)).tasks.find((t) => t.id === byB.id)!.undo?.label ?? null;
+  await T.updateTask(h.db, art, byB.id, { action: "tick", itemId: rowsOf(byB.id)[0].id, done: true });
+  eq([await listed(art), await listed(mB), await listed(mA)], [labels[0], null, labels[0]], "list offers Undo to the ticker and the person holding it");
+
+  // changing the checker on a task
+  await rejects(T.updateTask(h.db, mA, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: mB.id }), 403, "only a Super Admin reassigns a step");
+  await rejects(T.updateTask(h.db, mA, byB.id, { action: "remove-item", itemId: rowsOf(byB.id)[1].id }), 403, "a Manager cannot remove a named step");
+  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: mB.id });
+  eq(h.tables.tasks.find((t) => t.id === byB.id)!.assignee_id, mB.id, "changing the checker moves the task");
+  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: "" });
+  eq(h.tables.tasks.find((t) => t.id === byB.id)!.assignee_id, art.id, "clearing it sends the task back");
+  h.tables.staff_profiles.find((p) => p.user_id === mA.id)!.active = false;
+  rowsOf(byB.id)[1].checker_id = mA.id;
+  await T.updateTask(h.db, mB, byB.id, { action: "tick", itemId: rowsOf(byB.id)[1].id, done: true });
+  eq(rowsOf(byB.id)[1].done, true, "another manager can cover a deactivated checker");
+  h.tables.staff_profiles.find((p) => p.user_id === mA.id)!.active = true;
+
+  // repeats, and a first step that needs a manager
+  const first = await T.checklistAction(h.db, owner2, { action: "save-preset", groupId: grp.id, name: "Approval first", items: ["Scope approved", "Work done"], checkers: [mA.id, null] });
+  const ap = first.presets.find((p) => p.name === "Approval first")!;
+  const rep = await T.createTask(h.db, owner2, { ...order, presetId: ap.id, items: ap.items, checkers: ap.checkers, repeat: { frequency: "monthly", createDay: 1, dueDay: 20, createNow: true } }, "2027-01-05");
+  const repTask = h.tables.tasks.find((t) => t.id === rep.id)!;
+  eq([repTask.assignee_id, repTask.worker_id], [mA.id, art.id], "a task starts with the checker when the first step is theirs");
+  const next = await T.generateRepeats(h.db, "2027-02-02");
+  const copy = h.tables.tasks.find((t) => t.id === next[0])!;
+  eq([copy.assignee_id, copy.worker_id, rowsOf(copy.id)[0].checker_id], [mA.id, art.id, mA.id], "so does each repeat");
+  eq((await T.exportTasks(h.db, owner2)).find((t) => t.id === rep.id)!.checkerNames, ["Manager A", ""], "export names the checker");
+
+  }
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

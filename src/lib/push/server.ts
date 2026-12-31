@@ -103,9 +103,13 @@ export function testPush(db: SupabaseClient, me: Me) {
 
 // What appears on the device. The client's name is left out on purpose, because
 // a lock screen can be read by anyone nearby.
-export function assignmentPayload(task: { id: string; title: string; due_date: string | null }, from: string): Payload {
+export function assignmentPayload(
+  task: { id: string; title: string; due_date: string | null },
+  from: string,
+  heading = "New task assigned"
+): Payload {
   return {
-    title: "New task assigned",
+    title: heading,
     body: [task.title, task.due_date ? `Due ${formatDate(task.due_date)}` : "", `From ${from}`].filter(Boolean).join("\n"),
     url: `/staff/tasks/${task.id}`,
     tag: task.id,
@@ -113,12 +117,12 @@ export function assignmentPayload(task: { id: string; title: string; due_date: s
 }
 
 /** Tells the person a task was given to, unless they gave it to themselves. */
-export async function notifyAssignee(db: SupabaseClient, me: Me, taskId: string) {
+export async function notifyAssignee(db: SupabaseClient, me: Me, taskId: string, heading?: string) {
   try {
     const task = check(await db.from("tasks").select("id, title, due_date, assignee_id").eq("id", taskId).maybeSingle()) as Row;
     if (!task?.assignee_id || task.assignee_id === me.id) return;
     const person = check(await db.from("staff_profiles").select("active").eq("user_id", task.assignee_id).maybeSingle()) as Row;
-    if (person?.active) await sendToUser(db, task.assignee_id, assignmentPayload(task, me.name));
+    if (person?.active) await sendToUser(db, task.assignee_id, assignmentPayload(task, me.name, heading));
   } catch (err) {
     // The task is already saved; a missed notification must not look like a failure.
     console.error("assignment notification failed:", (err as Error).message);

@@ -32,10 +32,10 @@ export function buildTaskWorkbook(tasks: ExportRow[], preparedBy: string): Uint8
       ),
       sheet(
         "Checklist",
-        ["Ref", "Task", "Client", "Item", "Done", "Done by", "Done on"],
-        [10, 34, 26, 50, 8, 18, 16],
+        ["Ref", "Task", "Client", "Item", "Only ticked by", "Done", "Done by", "Done on"],
+        [10, 34, 26, 50, 18, 8, 18, 16],
         tasks.flatMap((t) =>
-          t.items.map((i) => [ref(t.id), wrap(t.title), wrap(t.clientName), wrap(i.label), text(i.done ? "Yes" : "No"), text(i.doneBy ?? ""), when(i.doneAt)])
+          t.items.map((i, n) => [ref(t.id), wrap(t.title), wrap(t.clientName), wrap(i.label), text(t.checkerNames[n]), text(i.done ? "Yes" : "No"), text(i.doneBy ?? ""), when(i.doneAt)])
         )
       ),
       sheet(
