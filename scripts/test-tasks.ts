@@ -14,7 +14,7 @@ import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSched
 import * as T from "../src/lib/tasks/server";
 import * as D from "../src/lib/dsc/server";
 import { openPin, sealPin } from "../src/lib/dsc/pin";
-import { checkDscRows, dateOrder, dscSheet, expiryState, nextDscNo, parseDscSheets, remarkLines } from "../src/lib/dsc/rules";
+import { DEFAULT_SORT, checkDscRows, dateOrder, dscSheet, expiryState, filterChoices, nextDscNo, parseDscSheets, remarkLines, viewDsc, type DscRecord } from "../src/lib/dsc/rules";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>;
@@ -840,6 +840,33 @@ async function main() {
     const same = checkDscRows(back.rows, { clients, records: list, today: "2026-12-31" });
     eq(same.map((r) => [r.existingId !== "", r.errors.length]), [[true, 0], [true, 0], [true, 0]], "export reads back to the same entries");
     eq(same.map((r) => r.fields?.expiryDate), ["2027-12-19", "2026-05-28", "2028-01-08"], "with the same dates");
+  }
+
+  // ---------- DSC sorting and filtering ----------
+  {
+    const rec = (n: string, o: Partial<DscRecord>): DscRecord => ({
+      id: n, dscNo: n, entityCode: null, entityName: "", partyName: n, status: "IN", inwardDate: null, inwardBy: "",
+      outwardDate: null, outwardBy: "", expiryDate: null, hasPin: false, ...o,
+    });
+    const list = [
+      rec("DSC-2", { partyName: "Cyril", entityName: "Beta", expiryDate: "2027-03-01", inwardDate: "2026-12-01", inwardBy: "New" }),
+      rec("DSC-10", { partyName: "asha", expiryDate: "2028-01-05", status: "OUT", outwardDate: "2026-12-30", outwardBy: "Runner" }),
+      rec("DSC-9", { partyName: "Binu", entityName: "Alpha" }),
+      rec("DSC-1", { partyName: "Dev", entityName: "Alpha", expiryDate: "2027-03-20", inwardBy: "New" }),
+    ];
+    const nos = (r: DscRecord[]) => r.map((x) => x.dscNo);
+    eq(nos(viewDsc(list, DEFAULT_SORT, {})), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "latest DSC No. first, by number");
+    eq(nos(viewDsc(list, { column: "party", dir: "asc" }, {})), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "party A to Z, ignoring case");
+    eq(nos(viewDsc(list, { column: "entity", dir: "asc" }, {})), ["DSC-9", "DSC-1", "DSC-2", "DSC-10"], "ties latest first, blank last");
+    eq(nos(viewDsc(list, { column: "expiry", dir: "desc" }, {})), ["DSC-10", "DSC-1", "DSC-2", "DSC-9"], "no date stays last");
+    eq(nos(viewDsc(list, { column: "status", dir: "desc" }, {})), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "OUT first");
+    eq(nos(viewDsc(list, { column: "remark", dir: "desc" }, {})), ["DSC-10", "DSC-2", "DSC-9", "DSC-1"], "latest movement first");
+    eq(nos(viewDsc(list, DEFAULT_SORT, { entity: ["Alpha"] })), ["DSC-9", "DSC-1"], "one filter");
+    eq(nos(viewDsc(list, DEFAULT_SORT, { entity: ["Alpha"], remark: ["Inward: New"] })), ["DSC-1"], "filters combine");
+    eq(nos(viewDsc(list, DEFAULT_SORT, { party: [], expiry: ["Mar 2027"] })), ["DSC-2", "DSC-1"], "by expiry month; nothing ticked shows all");
+    eq(filterChoices(list, "expiry"), [{ value: "Mar 2027", count: 2 }, { value: "Jan 2028", count: 1 }, { value: "(none)", count: 1 }], "months in date order");
+    eq(filterChoices(list, "dscNo").map((c) => c.value), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "DSC choices latest first");
+    eq(filterChoices(list, "remark").map((c) => c.value), ["Inward: New", "Outward: Runner", "(none)"], "people choices");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

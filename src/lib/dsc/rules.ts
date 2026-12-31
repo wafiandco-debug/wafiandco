@@ -118,6 +118,86 @@ export function cleanMovement(raw: Record<string, unknown>, today: string) {
   return { movement: { direction, date, by } } as const;
 }
 
+// ---------- sorting and filtering ----------
+
+export type DscColumn = "dscNo" | "entity" | "party" | "status" | "remark" | "expiry";
+export type DscSort = { column: DscColumn; dir: "asc" | "desc" };
+/** For each column, the values ticked. Nothing ticked means everything shows. */
+export type DscFilters = Partial<Record<DscColumn, string[]>>;
+
+/** The newest DSC number on top. */
+export const DEFAULT_SORT: DscSort = { column: "dscNo", dir: "desc" };
+
+export const DSC_COLUMNS: Record<DscColumn, { label: string; asc: string; desc: string }> = {
+  dscNo: { label: "DSC No.", asc: "Oldest first", desc: "Latest first" },
+  entity: { label: "Entity Name", asc: "A to Z", desc: "Z to A" },
+  party: { label: "Party Name", asc: "A to Z", desc: "Z to A" },
+  status: { label: "Status", asc: "IN first", desc: "OUT first" },
+  remark: { label: "Remark", asc: "Earliest movement first", desc: "Latest movement first" },
+  expiry: { label: "Expiry Date", asc: "Soonest first", desc: "Latest first" },
+};
+
+const NONE = "(none)";
+const monthOf = (iso: string) => formatDate(iso).slice(3); // "19 Dec 2027" to "Dec 2027"
+
+/** What a row can be filtered by in a column. */
+export function columnValues(r: DscRecord, column: DscColumn): string[] {
+  if (column === "dscNo") return [r.dscNo];
+  if (column === "entity") return [r.entityName || NONE];
+  if (column === "party") return [r.partyName];
+  if (column === "status") return [r.status];
+  if (column === "expiry") return [r.expiryDate ? monthOf(r.expiryDate) : NONE];
+  const people = [r.inwardBy && `Inward: ${r.inwardBy}`, r.outwardBy && `Outward: ${r.outwardBy}`].filter(Boolean);
+  return people.length ? people : [NONE];
+}
+
+// What a column sorts by. Empty stays at the bottom whichever way it is sorted.
+function sortKey(r: DscRecord, column: DscColumn): string {
+  if (column === "dscNo") return r.dscNo;
+  if (column === "entity") return r.entityName;
+  if (column === "party") return r.partyName;
+  if (column === "status") return r.status; // "IN" sorts before "OUT"
+  if (column === "expiry") return r.expiryDate ?? "";
+  return (r.status === "IN" ? r.inwardDate : r.outwardDate) ?? "";
+}
+
+export function viewDsc(records: DscRecord[], sort: DscSort, filters: DscFilters): DscRecord[] {
+  const active = Object.entries(filters).filter(([, v]) => v?.length) as [DscColumn, string[]][];
+  const sign = sort.dir === "asc" ? 1 : -1;
+  return records
+    .filter((r) => active.every(([column, ticked]) => columnValues(r, column).some((v) => ticked.includes(v))))
+    .sort((a, b) => {
+      const x = sortKey(a, sort.column);
+      const y = sortKey(b, sort.column);
+      if (!x !== !y) return x ? -1 : 1;
+      // Equal rows stay latest first.
+      return sign * x.localeCompare(y, "en", { numeric: true }) || byDscNo(b, a);
+    });
+}
+
+/** The choices in a column's filter, with how many rows have each. */
+export function filterChoices(records: DscRecord[], column: DscColumn): { value: string; count: number }[] {
+  const counts = new Map<string, number>();
+  // Months are listed in date order, the rest alphabetically; "(none)" last.
+  const order = new Map<string, string>();
+  for (const r of records) {
+    for (const value of columnValues(r, column)) {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+      order.set(value, column === "expiry" ? (r.expiryDate ?? "") : value);
+    }
+  }
+  const newestFirst = column === "dscNo" ? -1 : 1;
+  return [...counts]
+    .map(([value, count]) => ({ value, count }))
+    .sort((a, b) =>
+      a.value === NONE
+        ? 1
+        : b.value === NONE
+          ? -1
+          : newestFirst * order.get(a.value)!.localeCompare(order.get(b.value)!, "en", { numeric: true })
+    );
+}
+
 // ---------- spreadsheet upload ----------
 
 export interface DscRow {

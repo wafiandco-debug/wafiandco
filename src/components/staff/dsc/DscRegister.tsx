@@ -3,8 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BTN, BTN_QUIET, INPUT } from "@/components/staff/ui";
 import { call } from "@/components/staff/tasks/api";
-import { expiryState, remarkLines, type DscRecord, type DscStatus } from "@/lib/dsc/rules";
+import {
+  DEFAULT_SORT,
+  DSC_COLUMNS,
+  expiryState,
+  remarkLines,
+  viewDsc,
+  type DscColumn,
+  type DscFilters,
+  type DscRecord,
+  type DscSort,
+  type DscStatus,
+} from "@/lib/dsc/rules";
 import { formatDate } from "@/lib/tasks/rules";
+import ColumnMenu from "./ColumnMenu";
 import { DscForm, MovementForm } from "./DscForms";
 import DscUpload from "./DscUpload";
 import { downloadRegister } from "./download";
@@ -21,6 +33,8 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
   const [error, setError] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [q, setQ] = useState("");
+  const [sort, setSort] = useState<DscSort>(DEFAULT_SORT);
+  const [columnFilters, setColumnFilters] = useState<DscFilters>({});
   const [panel, setPanel] = useState<Panel>(null);
   const [pins, setPins] = useState<Record<string, string>>({});
   const [withPins, setWithPins] = useState(false);
@@ -102,11 +116,33 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
     if (state === "expired" || state === "soon") counts[state]++;
   }
   const term = q.trim().toLowerCase();
-  const shown = records.filter(
-    (r) =>
-      (filter === "all" || (filter === "IN" || filter === "OUT" ? r.status === filter : expiryState(r.expiryDate, today) === filter)) &&
-      (!term || [r.dscNo, r.partyName, r.entityName, r.entityCode ?? ""].some((v) => v.toLowerCase().includes(term)))
+  const shown = viewDsc(
+    records.filter(
+      (r) =>
+        (filter === "all" || (filter === "IN" || filter === "OUT" ? r.status === filter : expiryState(r.expiryDate, today) === filter)) &&
+        (!term || [r.dscNo, r.partyName, r.entityName, r.entityCode ?? ""].some((v) => v.toLowerCase().includes(term)))
+    ),
+    sort,
+    columnFilters
   );
+  const columns = Object.keys(DSC_COLUMNS) as DscColumn[];
+  const narrowed = filter !== "all" || Boolean(term) || Object.values(columnFilters).some((v) => v?.length);
+  const menu = (column: DscColumn, alignRight?: boolean) => (
+    <ColumnMenu
+      column={column}
+      records={records}
+      sort={sort}
+      onSort={setSort}
+      ticked={columnFilters[column] ?? []}
+      onTick={(values) => setColumnFilters((f) => ({ ...f, [column]: values }))}
+      alignRight={alignRight}
+    />
+  );
+  function clearFilters() {
+    setFilter("all");
+    setQ("");
+    setColumnFilters({});
+  }
   const target = panel && "id" in panel ? records.find((r) => r.id === panel.id) : undefined;
 
   const pill = (status: DscStatus) => (
@@ -252,21 +288,56 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
         />
       </div>
 
-      {!shown.length ? (
+      {/* Phones have no column headings, so the same buttons sit here. */}
+      <div className="flex flex-wrap gap-2 lg:hidden">
+        {columns.map((column) => (
+          <div key={column} className="rounded-full border border-navy/15 bg-white px-3 py-1.5 text-sm">
+            {menu(column)}
+          </div>
+        ))}
+      </div>
+
+      {(narrowed || sort.column !== DEFAULT_SORT.column || sort.dir !== DEFAULT_SORT.dir) && (
+        <p className="flex flex-wrap items-center gap-x-3 text-sm text-navy/70">
+          <span>
+            Showing {shown.length} of {records.length}, sorted by {DSC_COLUMNS[sort.column].label} ({DSC_COLUMNS[sort.column][sort.dir].toLowerCase()})
+          </span>
+          <button
+            type="button"
+            className="font-medium text-navy underline underline-offset-2 hover:text-saffron"
+            onClick={() => {
+              clearFilters();
+              setSort(DEFAULT_SORT);
+            }}
+          >
+            Reset
+          </button>
+        </p>
+      )}
+
+      {!records.length ? (
         <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">
-          {records.length ? "Nothing matches." : canEdit ? "The register is empty. Add a DSC or upload your list." : "The register is empty."}
+          {canEdit ? "The register is empty. Add a DSC or upload your list." : "The register is empty."}
         </p>
       ) : (
         <>
-          <div className="hidden overflow-x-auto rounded-2xl border border-navy/10 bg-white shadow-sm lg:block">
+          {/* No clipping here: the column menus open over the table. */}
+          <div className="hidden rounded-2xl border border-navy/10 bg-white shadow-sm lg:block">
             <table className="w-full text-left text-sm text-navy">
               <thead className="border-b border-navy/10 text-xs uppercase tracking-wide text-navy/50">
                 <tr>
-                  {["DSC No.", "Entity Name", "Party Name", "Status", "Remark", "Expiry Date", "DSC PIN", ""].map((h) => (
-                    <th key={h} scope="col" className="px-3 py-3 font-semibold">
-                      {h}
+                  {columns.map((column) => (
+                    <th
+                      key={column}
+                      scope="col"
+                      aria-sort={sort.column !== column ? "none" : sort.dir === "asc" ? "ascending" : "descending"}
+                      className="px-3 py-3 font-semibold"
+                    >
+                      {menu(column, column === "remark" || column === "expiry")}
                     </th>
                   ))}
+                  <th scope="col" className="px-3 py-3 font-semibold">DSC PIN</th>
+                  <th scope="col" className="px-3 py-3" />
                 </tr>
               </thead>
               <tbody>
@@ -286,6 +357,9 @@ export default function DscRegister({ canEdit, canDelete }: { canEdit: boolean; 
             </table>
           </div>
 
+          {!shown.length && (
+            <p className="rounded-2xl border border-navy/10 bg-white p-6 text-sm text-navy/60">Nothing matches.</p>
+          )}
           <ul className="space-y-3 lg:hidden">
             {shown.map((r) => (
               <li key={r.id} className="rounded-2xl border border-navy/10 bg-white p-4 text-sm text-navy shadow-sm">
