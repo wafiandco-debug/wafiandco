@@ -50,7 +50,7 @@ export default function TaskForm({
   function choosePreset(id: string) {
     setPresetId(id);
     const preset = board.presets.find((p) => p.id === id);
-    setItems(preset ? preset.items.map((label, i) => ({ label, checkerId: preset.checkers[i] ?? null })) : []);
+    setItems(preset ? preset.items.map((label, i) => ({ label, checker: preset.checkers[i] ?? null })) : []);
     // Fills the title, unless the person has typed their own.
     if (!title || title === chosen?.name) setTitle(preset?.name ?? "");
   }
@@ -70,7 +70,7 @@ export default function TaskForm({
         presetName: chosen?.name ?? "",
         presetId: chosen?.id ?? "",
         items: items.map((s) => s.label),
-        checkers: items.map((s) => s.checkerId),
+        checkers: items.map((s) => s.checker),
         assigneeId,
         dueDate: repeats && !createNow ? "" : dueDate,
         repeat: repeat && { ...repeat, createNow },

@@ -1,11 +1,14 @@
 "use client";
 
 import { BTN_QUIET, INPUT } from "@/components/staff/ui";
-import { MAX_ITEMS, canManage, type Person, type Step } from "@/lib/tasks/rules";
+import { MAX_ITEMS, ROLE_LABELS, checkerLabel, isCheckerRole, type Person, type Step } from "@/lib/tasks/rules";
 
-export const NEW_STEP: Step = { label: "", checkerId: null };
+export const NEW_STEP: Step = { label: "", checker: null };
 
-/** The select of who may tick an item. Only Managers and Super Admins can be named. */
+/**
+ * Who ticks an item: a position first, then a name within it, or "Any". Only
+ * Managers and Super Admins can be named.
+ */
 export function CheckerSelect({
   people,
   value,
@@ -15,32 +18,43 @@ export function CheckerSelect({
 }: {
   people: Person[];
   value: string | null;
-  onChange: (id: string | null) => void;
+  onChange: (checker: string | null) => void;
   label: string;
   disabled?: boolean;
 }) {
+  const position = !value ? "" : isCheckerRole(value) ? value : people.find((p) => p.id === value)?.role === "super_admin" ? "super_admin" : "manager";
+  const look = `${INPUT} !mt-0 !w-auto min-w-0 !px-2 !py-1 text-xs ${value ? "!border-saffron/60 font-medium !text-navy" : ""}`;
   return (
-    <label className="flex items-center gap-2 text-xs text-navy/60">
-      <span className="shrink-0">Ticked by</span>
-      <select
-        aria-label={label}
-        value={value ?? ""}
-        disabled={disabled}
-        onChange={(e) => onChange(e.target.value || null)}
-        className={`${INPUT} !mt-0 !w-full !max-w-64 min-w-0 !px-2 !py-1 text-xs ${value ? "!border-saffron/60 font-medium !text-navy" : ""}`}
-      >
-        <option value="">Whoever has it</option>
-        {people
-          // A deactivated name stays listed where already chosen, so it can be seen and changed.
-          .filter((p) => (p.active && canManage(p.role)) || p.id === value)
-          .map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-              {p.active ? "" : " (deactivated)"}
-            </option>
-          ))}
+    <div className="flex flex-wrap items-center gap-2 text-xs text-navy/60">
+      {/* On a phone the label has its own line, so both boxes fit side by side. */}
+      <span className="w-full shrink-0 sm:w-auto">Ticked by</span>
+      {/* Choosing a position starts at "Any" in it. */}
+      <select aria-label={label} value={position} disabled={disabled} onChange={(e) => onChange(e.target.value || null)} className={`${look} shrink-0 ${position ? "max-sm:!w-28" : ""}`}>
+        <option value="">Whoever has this task</option>
+        <option value="manager">{ROLE_LABELS.manager}</option>
+        <option value="super_admin">{ROLE_LABELS.super_admin}</option>
       </select>
-    </label>
+      {position && (
+        <select
+          aria-label={`${label}: which ${ROLE_LABELS[position]}`}
+          value={value!}
+          disabled={disabled}
+          onChange={(e) => onChange(e.target.value)}
+          className={`${look} staff-appear flex-1 sm:flex-none`}
+        >
+          <option value={position}>Any</option>
+          {people
+            // Everyone in the position now, plus whoever is already chosen.
+            .filter((p) => (p.active && p.role === position) || p.id === value)
+            .map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {!p.active ? " (deactivated)" : p.role !== position ? ` (no longer ${ROLE_LABELS[position]})` : ""}
+              </option>
+            ))}
+        </select>
+      )}
+    </div>
   );
 }
 
@@ -68,7 +82,7 @@ export default function ItemsEditor({
   return (
     <div className="space-y-3">
       {items.map((item, i) => {
-        const fixed = !canAssign && Boolean(item.checkerId);
+        const fixed = !canAssign && Boolean(item.checker);
         return (
           <div key={i} className="space-y-1">
             <div className="flex items-center gap-1 sm:gap-2">
@@ -103,10 +117,10 @@ export default function ItemsEditor({
             </div>
             <div className="sm:pl-8">
               {canAssign ? (
-                <CheckerSelect people={people} value={item.checkerId} label={`Who ticks item ${i + 1}`} onChange={(checkerId) => set(i, { checkerId })} />
+                <CheckerSelect people={people} value={item.checker} label={`Who ticks item ${i + 1}`} onChange={(checker) => set(i, { checker })} />
               ) : (
-                item.checkerId && (
-                  <p className="text-xs text-navy/60">Only {people.find((p) => p.id === item.checkerId)?.name ?? "a Manager"} can tick this.</p>
+                item.checker && (
+                  <p className="text-xs text-navy/60">Ticked by {checkerLabel(people, item.checker)}.</p>
                 )
               )}
             </div>

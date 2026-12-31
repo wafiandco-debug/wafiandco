@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
-import { MAX_DEPTH, groupChain, isWithin, type Board, type Group, type Person, type Preset, type Step } from "@/lib/tasks/rules";
+import { MAX_DEPTH, checkerLabel, groupChain, isWithin, type Board, type Group, type Person, type Preset, type Step } from "@/lib/tasks/rules";
 import { call } from "./api";
 import ItemsEditor, { NEW_STEP } from "./ItemsEditor";
 
@@ -61,7 +61,7 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
       className="my-2 rounded-xl border border-saffron/50 p-2 sm:p-4"
       onSubmit={async (e: FormEvent) => {
         e.preventDefault();
-        const saved = { ...draft, items: draft.items.map((s) => s.label), checkers: draft.items.map((s) => s.checkerId) };
+        const saved = { ...draft, items: draft.items.map((s) => s.label), checkers: draft.items.map((s) => s.checker) };
         if (await act({ action: "save-preset", ...saved })) setDraft(null);
       }}
     >
@@ -164,7 +164,7 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
                     {canEdit && (
                       <span className="flex shrink-0 gap-3 text-xs">
                         <button type="button" className={LINK} onClick={() =>
-                            setDraft({ id: p.id, groupId: p.groupId, name: p.name, items: p.items.map((label, i) => ({ label, checkerId: p.checkers[i] ?? null })) })
+                            setDraft({ id: p.id, groupId: p.groupId, name: p.name, items: p.items.map((label, i) => ({ label, checker: p.checkers[i] ?? null })) })
                           }>
                           Edit
                         </button>
@@ -181,7 +181,7 @@ export default function ChecklistManager({ canEdit }: { canEdit: boolean }) {
                           {item}
                           {p.checkers[i] && (
                             <span className="ml-2 inline-block rounded-full bg-saffron/15 px-2 text-xs text-navy">
-                              {lists.people.find((x) => x.id === p.checkers[i])?.name ?? "a Manager"} only
+                              Ticked by {checkerLabel(lists.people, p.checkers[i]!)}
                             </span>
                           )}
                         </li>

@@ -2,12 +2,12 @@
 -- task-manager-4.sql: SQL Editor -> New query -> paste -> Run.
 -- It only adds columns and an index: no data is deleted or changed.
 
--- One entry per checklist item: the staff member who must tick it, or null.
+-- One entry per checklist item: 'manager', 'super_admin' (anyone in that
+-- position), a staff member's id (that person), or null (whoever has the task).
 alter table public.checklist_presets add column if not exists checkers jsonb not null default '[]'::jsonb;
 alter table public.task_series add column if not exists checkers jsonb not null default '[]'::jsonb;
+alter table public.task_checklist_items add column if not exists checker text;
 
-alter table public.task_checklist_items
-  add column if not exists checker_id uuid references public.staff_profiles (user_id) on delete set null;
 alter table public.task_checklist_items
   add column if not exists done_by_id uuid references public.staff_profiles (user_id) on delete set null;
 

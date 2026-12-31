@@ -51,7 +51,7 @@ function fakeDb() {
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
       completed_by_name: null, client_code: null, series_id: null, period: null, worker_id: null, created_at: new Date().toISOString(),
     }),
-    task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null, done_by_id: null, checker_id: null }),
+    task_checklist_items: () => ({ id: uid(), done: false, done_by_name: null, done_at: null, done_by_id: null, checker: null }),
     task_events: () => ({ id: ++seq, created_at: new Date().toISOString() }),
   };
   const unique: Record<string, string[]> = {
@@ -471,15 +471,15 @@ async function main() {
   await rejects(T.createTask(h.db, mB, { ...order, items: [labels[0], labels[2]] }), 403, "a Manager cannot drop a checked step");
   const byB = await T.createTask(h.db, mB, { ...order, checkers: [mB.id, mB.id, mB.id] });
   const rowsOf = (tid: string) => h.tables.task_checklist_items.filter((i) => i.task_id === tid).sort((a, b) => a.position - b.position);
-  eq(rowsOf(byB.id).map((i) => i.checker_id), [null, mA.id, null], "a Manager's task takes the checklist's names");
+  eq(rowsOf(byB.id).map((i) => i.checker), [null, mA.id, null], "a Manager's task takes the checklist's names");
   const chosen = await T.createTask(h.db, owner2, { ...order, checkers: [null, mB.id, null] });
-  eq(rowsOf(chosen.id).map((i) => i.checker_id), [null, mB.id, null], "a Super Admin picks a different manager for this task");
+  eq(rowsOf(chosen.id).map((i) => i.checker), [null, mB.id, null], "a Super Admin picks a different manager for this task");
 
   const tid = chosen.id;
   const rowTask = () => h.tables.tasks.find((t) => t.id === tid)!;
   const item = (n: number) => rowsOf(tid)[n].id;
   const held = () => [rowTask().assignee_id, rowTask().worker_id ?? null];
-  const passes: string[] = [];
+  const passes: T.HandOff[] = [];
   const act = (who: Me, body: Row) => T.updateTask(h.db, who, tid, body, (x) => passes.push(x));
   const view = async (who: Me) => (await T.getTask(h.db, who, tid)).task;
 
@@ -518,14 +518,14 @@ async function main() {
   eq([await listed(art), await listed(mB), await listed(mA)], [labels[0], null, labels[0]], "list offers Undo to the ticker and the person holding it");
 
   // changing the checker on a task
-  await rejects(T.updateTask(h.db, mA, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: mB.id }), 403, "only a Super Admin reassigns a step");
+  await rejects(T.updateTask(h.db, mA, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checker: mB.id }), 403, "only a Super Admin reassigns a step");
   await rejects(T.updateTask(h.db, mA, byB.id, { action: "remove-item", itemId: rowsOf(byB.id)[1].id }), 403, "a Manager cannot remove a named step");
-  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: mB.id });
+  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checker: mB.id });
   eq(h.tables.tasks.find((t) => t.id === byB.id)!.assignee_id, mB.id, "changing the checker moves the task");
-  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checkerId: "" });
+  await T.updateTask(h.db, owner2, byB.id, { action: "set-checker", itemId: rowsOf(byB.id)[1].id, checker: "" });
   eq(h.tables.tasks.find((t) => t.id === byB.id)!.assignee_id, art.id, "clearing it sends the task back");
   h.tables.staff_profiles.find((p) => p.user_id === mA.id)!.active = false;
-  rowsOf(byB.id)[1].checker_id = mA.id;
+  rowsOf(byB.id)[1].checker = mA.id;
   await T.updateTask(h.db, mB, byB.id, { action: "tick", itemId: rowsOf(byB.id)[1].id, done: true });
   eq(rowsOf(byB.id)[1].done, true, "another manager can cover a deactivated checker");
   h.tables.staff_profiles.find((p) => p.user_id === mA.id)!.active = true;
@@ -538,8 +538,40 @@ async function main() {
   eq([repTask.assignee_id, repTask.worker_id], [mA.id, art.id], "a task starts with the checker when the first step is theirs");
   const next = await T.generateRepeats(h.db, "2027-02-02");
   const copy = h.tables.tasks.find((t) => t.id === next[0])!;
-  eq([copy.assignee_id, copy.worker_id, rowsOf(copy.id)[0].checker_id], [mA.id, art.id, mA.id], "so does each repeat");
+  eq([copy.assignee_id, copy.worker_id, rowsOf(copy.id)[0].checker], [mA.id, art.id, mA.id], "so does each repeat");
   eq((await T.exportTasks(h.db, owner2)).find((t) => t.id === rep.id)!.checkerNames, ["Manager A", ""], "export names the checker");
+
+  // "Any Manager" and "any Super Admin"
+  const anyTask = await T.createTask(h.db, owner2, { ...order, presetId: "", items: labels, checkers: [null, "manager", "super_admin"] });
+  const at = () => h.tables.tasks.find((t) => t.id === anyTask.id)!;
+  const step = (n: number) => rowsOf(anyTask.id)[n].id;
+  const told: T.HandOff[] = [];
+  const go = (who: Me, n: number, done = true) => T.updateTask(h.db, who, anyTask.id, { action: "tick", itemId: step(n), done }, (x) => told.push(x));
+  await go(art, 0);
+  eq([at().assignee_id, told], [art.id, [{ moved: false, waiting: true }]], "with two managers it stays put and all are told");
+  const waitingFor = async (who: Me) => (await T.loadBoard(h.db, who)).tasks.find((t) => t.id === anyTask.id)!.waitingFor;
+  eq(await waitingFor(mA), "manager", "it shows as waiting for any Manager");
+  const popups = async (who: Me) => (await myAssignments(h.db, who)).tasks.some((t) => t.id === anyTask.id);
+  eq([await popups(mA), await popups(mB), await popups(owner2), await popups(other)], [true, true, false, false], "pop-up for every Manager only");
+  await rejects(go(art, 1), 403, "the article cannot tick a Manager step");
+  eq((await T.getTask(h.db, art, anyTask.id)).task.items[1].locked, "Only a Manager can tick this", "and is told why");
+  await go(mB, 1);
+  eq(at().assignee_id, owner2.id, "the only Super Admin receives the next step");
+  await rejects(go(mA, 2), 403, "a Manager cannot tick a Super Admin step");
+  await go(owner2, 2);
+  eq(rowsOf(anyTask.id).every((i) => i.done), true, "the Super Admin finishes it");
+  await go(owner2, 2, false);
+  await go(owner2, 1, false);
+  eq([at().assignee_id, at().worker_id], [art.id, null], "undone back to any Manager, it returns to the article");
+  await go(mA, 1);
+  eq(rowsOf(anyTask.id)[1].done, true, "the other Manager may tick it too");
+  const late = person(h.tables, "Manager New", "manager");
+  await T.updateTask(h.db, owner2, anyTask.id, { action: "set-checker", itemId: step(2), checker: late.id });
+  eq(at().assignee_id, late.id, "a newly added manager can be named at once");
+  await rejects(T.updateTask(h.db, owner2, anyTask.id, { action: "set-checker", itemId: step(2), checker: other.id }), 400, "office staff cannot be named");
+  h.tables.staff_profiles.find((p) => p.user_id === late.id)!.role = "staff";
+  await go(mA, 2);
+  eq(rowsOf(anyTask.id)[2].done, true, "if the named person is no longer a Manager, any Manager covers");
 
   }
 

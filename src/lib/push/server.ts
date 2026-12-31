@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendNotification } from "web-push";
-import { formatDate, type Me } from "@/lib/tasks/rules";
-import { TaskError, check } from "@/lib/tasks/server";
+import { canManage, formatDate, waitingRole, type Me } from "@/lib/tasks/rules";
+import { TaskError, check, loadPeople, tickStates } from "@/lib/tasks/server";
 import { isPushEndpoint, vapidKeys } from "./keys";
 
 export const PUSH_SETUP_MESSAGE =
@@ -116,23 +116,50 @@ export function assignmentPayload(
   };
 }
 
-/** Tells the person a task was given to, unless they gave it to themselves. */
-export async function notifyAssignee(db: SupabaseClient, me: Me, taskId: string, heading?: string) {
+/**
+ * Tells the person a task is with, everyone in the position it is waiting on, or
+ * both. Nobody is told about their own action.
+ */
+export async function notifyTask(db: SupabaseClient, me: Me, taskId: string, who: { holder: boolean; pool: boolean; heading?: string }) {
   try {
-    const task = check(await db.from("tasks").select("id, title, due_date, assignee_id").eq("id", taskId).maybeSingle()) as Row;
-    if (!task?.assignee_id || task.assignee_id === me.id) return;
-    const person = check(await db.from("staff_profiles").select("active").eq("user_id", task.assignee_id).maybeSingle()) as Row;
-    if (person?.active) await sendToUser(db, task.assignee_id, assignmentPayload(task, me.name, heading));
+    const task = check(await db.from("tasks").select("*, task_checklist_items(*)").eq("id", taskId).maybeSingle()) as Row;
+    if (!task) return;
+    const people = await loadPeople(db);
+    const to = new Map<string, string | undefined>();
+    if (who.pool) {
+      const role = waitingRole(tickStates(task), task.assignee_id, people);
+      for (const person of people) if (person.role === role) to.set(person.id, "A task is waiting for your check");
+    }
+    if (who.holder && task.assignee_id) to.set(task.assignee_id, who.heading);
+    to.delete(me.id);
+    for (const [userId, heading] of to) {
+      if (people.some((x) => x.id === userId && x.active)) await sendToUser(db, userId, assignmentPayload(task, me.name, heading));
+    }
   } catch (err) {
     // The task is already saved; a missed notification must not look like a failure.
     console.error("assignment notification failed:", (err as Error).message);
   }
 }
 
+/** Tells the person a task was given to, unless they gave it to themselves. */
+export const notifyAssignee = (db: SupabaseClient, me: Me, taskId: string) => notifyTask(db, me, taskId, { holder: true, pool: false });
+
 /** Tells people about copies the repeat schedule has just made for them. */
 export async function notifyRepeats(db: SupabaseClient, taskIds: string[]) {
   const nobody: Me = { id: "", name: "a repeating schedule", role: "staff" };
-  for (const id of taskIds) await notifyAssignee(db, nobody, id);
+  for (const id of taskIds) await notifyTask(db, nobody, id, { holder: true, pool: true });
+}
+
+// Tasks with a step that anyone in your position may tick.
+async function waitingForMe(db: SupabaseClient, me: Me): Promise<Row[]> {
+  if (!canManage(me.role)) return [];
+  // The column arrives with the fifth script; before that there is nothing to find.
+  const res = await db.from("task_checklist_items").select("task_id").eq("checker", me.role).eq("done", false).range(0, 499);
+  const ids = [...new Set(((res.data ?? []) as Row[]).map((i) => i.task_id))];
+  if (res.error || !ids.length) return [];
+  const tasks = check(await db.from("tasks").select("*, task_checklist_items(*)").in("id", ids).eq("status", "open")) as Row[];
+  const people = await loadPeople(db);
+  return tasks.filter((t) => waitingRole(tickStates(t), t.assignee_id, people) === me.role);
 }
 
 /** Open tasks of the signed-in person, for the pop-up inside the staff area. */
@@ -146,7 +173,9 @@ export async function myAssignments(db: SupabaseClient, me: Me) {
       .order("due_date")
       .range(0, 499)
   ) as Row[];
+  const all = [...rows, ...(await waitingForMe(db, me))];
+  const unique = [...new Map(all.map((t) => [t.id, t])).values()];
   return {
-    tasks: rows.map((t) => ({ id: t.id, title: t.title, clientName: t.client_name, dueDate: t.due_date })),
+    tasks: unique.map((t) => ({ id: t.id, title: t.title, clientName: t.client_name, dueDate: t.due_date })),
   };
 }

@@ -7,6 +7,7 @@ import { buildTaskWorkbook } from "@/lib/tasks/exportXlsx";
 import {
   bucketOf,
   FREQUENCIES,
+  ROLE_LABELS,
   canManage,
   formatDate,
   formatDateTime,
@@ -77,19 +78,23 @@ export default function TaskBoard() {
   );
   const openCount = board.tasks.filter((t) => t.status === "open").length;
 
-  // Yours to prepare, but with someone else for their step.
-  const away = (t: TaskSummary) => t.workerId === board.me.id && t.assigneeId !== board.me.id;
+  // A step that anyone in your position may tick, on a task someone else holds.
+  const forMe = (t: TaskSummary) => t.waitingFor === board.me.role && t.assigneeId !== board.me.id;
+  // Yours to prepare, but waiting on someone else's step.
+  const away = (t: TaskSummary) =>
+    !forMe(t) && ((t.workerId === board.me.id && t.assigneeId !== board.me.id) || (t.assigneeId === board.me.id && t.waitingFor !== null));
   const sections =
     view === "completed"
       ? [{ name: "Recently completed", tone: "text-navy", list: shown }]
       : [
+          { name: "Waiting for your check", tone: "text-navy", list: shown.filter(forMe) },
           ...(
             [
               ["overdue", "Overdue", "text-red-600"],
               ["today", "Due today", "text-amber-700"],
               ["upcoming", "Upcoming", "text-navy"],
             ] as const
-          ).map(([key, name, tone]) => ({ name, tone, list: shown.filter((t) => !away(t) && bucketOf(t.dueDate, board.today) === key) })),
+          ).map(([key, name, tone]) => ({ name, tone, list: shown.filter((t) => !forMe(t) && !away(t) && bucketOf(t.dueDate, board.today) === key) })),
           { name: "With someone else for checking", tone: "text-navy/70", list: shown.filter(away) },
         ];
 
@@ -139,7 +144,7 @@ export default function TaskBoard() {
         <span className="min-w-0">
           <span className="block break-words font-medium text-navy">{t.title}</span>
           <span className="block break-words text-sm text-navy/60">
-            {[t.clientName, groupPath(board.groups, t.groupId), manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : away(t) && t.assigneeId ? `With ${names.get(t.assigneeId)}` : ""]
+            {[t.clientName, groupPath(board.groups, t.groupId), manager ? (t.assigneeId ? names.get(t.assigneeId) : "Unassigned") : away(t) && t.assigneeId !== board.me.id && t.assigneeId ? `With ${names.get(t.assigneeId)}` : "", t.waitingFor ? `Waiting for any ${ROLE_LABELS[t.waitingFor]}` : ""]
               .filter(Boolean)
               .join(" · ")}
           </span>

@@ -41,14 +41,16 @@ export interface Preset {
   groupId: string;
   name: string;
   items: string[];
-  /** One entry per item: who must tick it, or null for whoever has the task. */
+  /** One entry per item, as in Step.checker. */
   checkers: (string | null)[];
 }
 /** A checklist line while it is being written. */
 export interface Step {
   label: string;
-  checkerId: string | null;
+  /** null: whoever has the task. A position: anyone in it. Otherwise one person's id. */
+  checker: string | null;
 }
+export type CheckerRole = "manager" | "super_admin";
 export interface TaskSummary {
   id: string;
   title: string;
@@ -66,6 +68,8 @@ export interface TaskSummary {
   total: number;
   /** Who prepares the task, while it is with someone else for their step. */
   workerId: string | null;
+  /** Set while the next step is for anyone in a position the holder isn't in. */
+  waitingFor: CheckerRole | null;
   /** The latest tick, when the signed-in person may take it back. */
   undo: { itemId: string; label: string } | null;
 }
@@ -75,7 +79,7 @@ export interface TaskItem {
   done: boolean;
   doneBy: string | null;
   doneAt: string | null;
-  checkerId: string | null;
+  checker: string | null;
   /** Why the signed-in person can't change this tick, or null if they can. */
   locked: string | null;
 }
@@ -320,46 +324,91 @@ export interface TickState {
   doneById: string | null;
   doneBy: string | null;
   doneAt: string | null;
-  checkerId: string | null;
+  checker: string | null;
 }
+
+export const isCheckerRole = (v: unknown): v is CheckerRole => v === "manager" || v === "super_admin";
 
 export function cleanSteps(items: unknown, checkers: unknown): Step[] {
   if (!Array.isArray(items)) return [];
   const who = Array.isArray(checkers) ? checkers : [];
   return items
-    .map((x, i) => ({ label: cleanText(x, 200), checkerId: isUuid(who[i]) ? who[i] : null }))
+    .map((x, i) => ({ label: cleanText(x, 200), checker: isCheckerRole(who[i]) || isUuid(who[i]) ? (who[i] as string) : null }))
     .filter((s) => s.label)
     .slice(0, MAX_ITEMS);
 }
 
-const personName = (people: Person[], id: string | null) => people.find((p) => p.id === id)?.name ?? "a Manager";
+/**
+ * The rule that applies today. A named person who has been deactivated, or is no
+ * longer a Manager or Super Admin, mustn't block the work: any Manager covers.
+ */
+export function effectiveChecker(checker: string | null, people: Person[]): string | null {
+  if (!checker || isCheckerRole(checker)) return checker;
+  return people.some((p) => p.id === checker && p.active && canManage(p.role)) ? checker : "manager";
+}
+
+/** "any Manager", "any Super Admin" or the person's name. */
+export function checkerLabel(people: Person[], checker: string): string {
+  if (isCheckerRole(checker)) return `any ${ROLE_LABELS[checker]}`;
+  return people.find((p) => p.id === checker)?.name ?? "a Manager";
+}
+
+// The same, worded for "Only … can tick this".
+const whoMust = (people: Person[], checker: string) =>
+  isCheckerRole(checker) ? `a ${ROLE_LABELS[checker]}` : checkerLabel(people, checker);
+
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const tickedByMe = (me: Me, i: TickState) => i.done && (i.doneById ? i.doneById === me.id : i.doneBy === me.name);
 
 function mayTick(me: Me, item: TickState, holderId: string | null, people: Person[]) {
   if (isSuper(me.role)) return true;
-  if (!item.checkerId) return canManage(me.role) || holderId === me.id;
-  if (item.checkerId === me.id) return true;
-  // A named person who has been deactivated mustn't block the work for ever.
-  return canManage(me.role) && !people.some((p) => p.id === item.checkerId && p.active);
+  const checker = effectiveChecker(item.checker, people);
+  if (!checker) return canManage(me.role) || holderId === me.id;
+  return isCheckerRole(checker) ? me.role === checker : me.id === checker;
 }
 
 /** Why `me` can't tick (or untick) this item, or null if they can. */
 export function lockReason(me: Me, item: TickState, items: TickState[], holderId: string | null, people: Person[]): string | null {
   // People can always take back their own tick, even after the task has moved on.
   if (!mayTick(me, item, holderId, people) && !tickedByMe(me, item)) {
-    if (item.checkerId) return `Only ${personName(people, item.checkerId)} can tick this`;
-    return `With ${personName(people, holderId)} now`;
+    const checker = effectiveChecker(item.checker, people);
+    if (checker) return `Only ${whoMust(people, checker)} can tick this`;
+    return `With ${people.find((p) => p.id === holderId)?.name ?? "someone else"} now`;
   }
   const gate = items.find(
     (o) =>
-      o.checkerId &&
+      o.checker &&
       (item.done ? o.position > item.position && o.done : o.position < item.position && !o.done) &&
       !mayTick(me, o, holderId, people)
   );
   if (!gate) return null;
-  const who = personName(people, gate.checkerId);
-  return item.done ? `${who} has already checked a later step` : `Waiting for ${who}`;
+  const who = whoMust(people, effectiveChecker(gate.checker, people)!);
+  return item.done ? `${capital(who)} has already checked a later step` : `Waiting for ${who}`;
+}
+
+const nextStep = (items: TickState[]) =>
+  items.reduce<TickState | null>((next, i) => (!i.done && (!next || i.position < next.position) ? i : next), null);
+
+/**
+ * Who should hold a task whose next step has this checker. "Any" goes to the
+ * only person in the position; where there are several, it stays with the
+ * person preparing it and they are all told.
+ */
+export function holderFor(checker: string | null, holderId: string | null, workerId: string | null, people: Person[]) {
+  const rule = effectiveChecker(checker, people);
+  if (!rule) return workerId;
+  if (!isCheckerRole(rule)) return rule;
+  const pool = people.filter((p) => p.active && p.role === rule);
+  if (pool.some((p) => p.id === holderId)) return holderId;
+  return pool.length === 1 ? pool[0].id : workerId;
+}
+
+/** The position a task is waiting on, when nobody holding it is in that position. */
+export function waitingRole(items: TickState[], holderId: string | null, people: Person[]): CheckerRole | null {
+  const rule = effectiveChecker(nextStep(items)?.checker ?? null, people);
+  if (!isCheckerRole(rule)) return null;
+  return people.some((p) => p.id === holderId && p.active && p.role === rule) ? null : rule;
 }
 
 /** The most recent tick on a task. */
@@ -375,12 +424,12 @@ export function lastTick(items: TickState[]): TickState | null {
 
 /**
  * The latest tick, if `me` may take it back. In the task list it is offered only
- * for your own tick or a task that is with you, so managers aren't shown the
- * button on everyone's work.
+ * for your own tick or a task that is with you or waiting for you, so managers
+ * aren't shown the button on everyone's work.
  */
 export function undoFor(me: Me, items: TickState[], holderId: string | null, people: Person[], inList: boolean) {
   const last = lastTick(items);
   if (!last || lockReason(me, last, items, holderId, people)) return null;
-  if (inList && !tickedByMe(me, last) && holderId !== me.id) return null;
+  if (inList && !tickedByMe(me, last) && holderId !== me.id && waitingRole(items, holderId, people) !== me.role) return null;
   return { itemId: last.id, label: last.label };
 }

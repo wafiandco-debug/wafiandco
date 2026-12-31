@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { BTN, BTN_QUIET, CARD, INPUT } from "@/components/staff/ui";
 import {
+  ROLE_LABELS,
   canManage,
+  checkerLabel,
   describeSchedule,
   formatDate,
   formatDateTime,
@@ -135,7 +137,10 @@ export default function TaskView({ id }: { id: string }) {
 
       <dl className={`${CARD} mt-5 grid grid-cols-2 gap-4 !p-4 text-sm sm:grid-cols-4`}>
         {[
-          ["With", preparer ? `${holder} (prepared by ${preparer})` : holder],
+          [
+            "With",
+            [preparer ? `${holder} (prepared by ${preparer})` : holder, task.waitingFor && `waiting for any ${ROLE_LABELS[task.waitingFor]}`].filter(Boolean).join(", "),
+          ],
           ["Due", formatDate(task.dueDate)],
           ["Created by", task.createdBy],
           task.completedAt
@@ -162,6 +167,11 @@ export default function TaskView({ id }: { id: string }) {
           This is with {holder} now{nextStep ? `, for "${nextStep.label}"` : ""}. You can still take back your own tick.
         </p>
       )}
+      {open && holding && !manager && task.waitingFor && (
+        <p className="mt-4 rounded-xl border border-saffron/40 bg-saffron/10 px-4 py-3 text-sm text-navy">
+          Waiting for any {ROLE_LABELS[task.waitingFor]} to tick &quot;{nextStep?.label}&quot;. You can still take back your own tick.
+        </p>
+      )}
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <section className={`${CARD} min-w-0 lg:col-span-2`}>
@@ -170,8 +180,8 @@ export default function TaskView({ id }: { id: string }) {
           </h2>
           {task.total === 0 && <p className="mt-2 text-sm text-navy/60">This task has no checklist.</p>}
           {isSuper(me.role) && open && task.total > 0 && (
-            <div className="mt-2">
-              <button type="button" aria-pressed={assigning} className="text-xs font-medium text-navy underline underline-offset-2 hover:text-saffron" onClick={() => setAssigning((v) => !v)}>
+            <div className="mt-3">
+              <button type="button" aria-pressed={assigning} className={`${BTN_QUIET} mr-2`} onClick={() => setAssigning((v) => !v)}>
                 {assigning ? "Done choosing" : "Choose who ticks each item"}
               </button>
               {assigning && task.repeating && <span className="ml-2 text-xs text-navy/50">Future repeats use your choice too.</span>}
@@ -196,24 +206,24 @@ export default function TaskView({ id }: { id: string }) {
                         {item.doneBy}, {formatDateTime(item.doneAt)}
                       </span>
                     )}
-                    {item.checkerId && !item.done && (
+                    {item.checker && !item.done && (
                       <span className="mt-0.5 inline-block rounded-full bg-saffron/15 px-2 py-0.5 text-xs text-navy">
-                        {item.checkerId === me.id ? "For you to tick" : `${nameOf(item.checkerId) ?? "A Manager"} ticks this`}
+                        {item.checker === me.id || item.checker === me.role ? "For you to tick" : `Ticked by ${checkerLabel(people, item.checker)}`}
                       </span>
                     )}
                     {/* "With someone else" is said once, above the list. */}
-                    {open && item.locked && !item.checkerId && !item.locked.startsWith("With ") && (
+                    {open && item.locked && !item.checker && !item.locked.startsWith("With ") && (
                       <span className="block text-xs text-navy/50">{item.locked}</span>
                     )}
                   </span>
                 </label>
                 {assigning && open && (
                   <div className="pb-2 pl-2 sm:pl-10">
-                    <CheckerSelect people={people} value={item.checkerId} disabled={busy} label={`Who ticks ${item.label}`} onChange={(checkerId) => act({ action: "set-checker", itemId: item.id, checkerId })} />
+                    <CheckerSelect people={people} value={item.checker} disabled={busy} label={`Who ticks ${item.label}`} onChange={(checker) => act({ action: "set-checker", itemId: item.id, checker })} />
                   </div>
                 )}
                 </div>
-                {manager && open && (!item.checkerId || isSuper(me.role)) && (
+                {manager && open && (!item.checker || isSuper(me.role)) && (
                   <button
                     type="button"
                     aria-label={`Remove ${item.label}`}

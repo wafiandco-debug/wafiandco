@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { notifyAssignee, notifyRepeats } from "@/lib/push/server";
+import { notifyRepeats, notifyTask } from "@/lib/push/server";
 import { asStaff } from "@/lib/tasks/route";
 import { createTask, loadBoard } from "@/lib/tasks/server";
 
@@ -13,6 +13,6 @@ export const POST = (req: Request) =>
     const created = await createTask(db, me, body);
     // Sent after the reply, so saving the task isn't held up.
     const { id } = created;
-    if (id) after(() => notifyAssignee(db, me, id));
+    if (id) after(() => notifyTask(db, me, id, { holder: true, pool: true }));
     return created;
   });
