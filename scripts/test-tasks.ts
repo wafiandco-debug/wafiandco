@@ -10,7 +10,7 @@ import { BULK_BATCH, bulkTemplate, checkBulkRows, parseBulkSheets, BULK_HEADINGS
 import { createECDH } from "node:crypto";
 import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
-import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
+import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, taskSections, type TaskSummary, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
 import * as D from "../src/lib/dsc/server";
 import { openPin, sealPin } from "../src/lib/dsc/pin";
@@ -896,6 +896,28 @@ async function main() {
     eq(filterChoices(list, "expiry"), [{ value: "Mar 2027", count: 2 }, { value: "Jan 2028", count: 1 }, { value: "None", count: 1 }], "months in date order");
     eq(filterChoices(list, "dscNo").map((c) => c.value), ["DSC-10", "DSC-9", "DSC-2", "DSC-1"], "DSC choices latest first");
     eq(filterChoices(list, "remark").map((c) => c.value), ["Inward: New", "Outward: Runner", "None"], "people choices");
+  }
+
+  // ---------- dashboard: which list a task sits in ----------
+  {
+    const me: Me = { id: "me", name: "Me", role: "manager" };
+    const t = (id: string, dueDate: string | null, more: Partial<TaskSummary> = {}) =>
+      ({ id, dueDate, assigneeId: "me", workerId: null, waitingFor: null, ...more }) as TaskSummary;
+    const parts = taskSections(
+      [
+        t("late", "2026-01-01"),
+        t("now", "2026-03-10"),
+        t("later", null),
+        t("check", "2026-01-01", { assigneeId: "other", waitingFor: "manager" }),
+        t("sent", "2026-01-01", { assigneeId: "other", workerId: "me" }),
+        t("theirs", "2026-01-01", { assigneeId: "other" }),
+      ],
+      me,
+      "2026-03-10"
+    );
+    const ids = (list: TaskSummary[]) => list.map((x) => x.id);
+    eq([ids(parts.forMe), ids(parts.away)], [["check"], ["sent"]], "checks and hand-offs are set apart");
+    eq([ids(parts.overdue), ids(parts.today), ids(parts.upcoming)], [["late", "theirs"], ["now"], ["later"]], "the rest split by due date");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

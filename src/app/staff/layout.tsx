@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import StaffEffects from "@/components/staff/StaffEffects";
 
@@ -8,9 +9,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function StaffRootLayout({ children }: { children: ReactNode }) {
+export default async function StaffRootLayout({ children }: { children: ReactNode }) {
+  const dark = (await cookies()).get("staff_theme")?.value === "dark";
   return (
-    <div className="staff relative isolate min-h-screen bg-[#f4f2ed]">
+    <div className="staff relative isolate min-h-screen bg-[#f4f2ed]" data-theme={dark ? "dark" : undefined}>
       <div className="staff-wallpaper" aria-hidden="true" />
       {children}
       <StaffEffects />

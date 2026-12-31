@@ -19,6 +19,7 @@ import {
   type DscStatus,
 } from "@/lib/dsc/rules";
 import { formatDate } from "@/lib/tasks/rules";
+import Avatar from "@/components/staff/Avatar";
 import ColumnMenu from "./ColumnMenu";
 import { DscForm, MovementForm } from "./DscForms";
 import DscUpload from "./DscUpload";
@@ -71,6 +72,13 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
       pending.forEach(clearTimeout);
     };
   }, [load]);
+
+  // The dashboard's counters link here with a filter already chosen.
+  useEffect(() => {
+    const show = new URLSearchParams(window.location.search).get("show");
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (show === "OUT" || show === "soon" || show === "expired") setFilter(show);
+  }, []);
 
   function open(next: Panel) {
     setPanel(next);
@@ -204,10 +212,13 @@ export default function DscRegister({ canExportPins, canDelete }: { canExportPin
     );
   };
   const updated = (r: DscRecord) => (
-    <>
-      <span className="block break-words">{r.updatedBy || "—"}</span>
-      <span className="block text-xs text-navy/50">{changedOn(r.updatedAt)}</span>
-    </>
+    <span className="flex items-start gap-2">
+      {r.updatedBy && <Avatar staffOnly name={r.updatedBy} className="h-7 w-7 text-[10px] lg:max-xl:hidden" />}
+      <span className="min-w-0">
+        <span className="block break-words">{r.updatedBy || "—"}</span>
+        <span className="block text-xs text-navy/50">{changedOn(r.updatedAt)}</span>
+      </span>
+    </span>
   );
   const actions = (r: DscRecord) => (
     <span className="inline-flex items-center gap-3 whitespace-nowrap">

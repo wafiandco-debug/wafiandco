@@ -248,6 +248,17 @@ export function bucketOf(dueDate: string | null, today: string): Bucket {
   return dueDate === today ? "today" : "upcoming";
 }
 
+/** How open tasks are split for one person. */
+export function taskSections(tasks: TaskSummary[], me: Me, today: string) {
+  // A step that anyone in your position may tick, on a task someone else holds.
+  const isForMe = (t: TaskSummary) => t.waitingFor === me.role && t.assigneeId !== me.id;
+  // Yours to prepare, but waiting on someone else's step.
+  const isAway = (t: TaskSummary) =>
+    !isForMe(t) && ((t.workerId === me.id && t.assigneeId !== me.id) || (t.assigneeId === me.id && t.waitingFor !== null));
+  const due = (bucket: Bucket) => tasks.filter((t) => !isForMe(t) && !isAway(t) && bucketOf(t.dueDate, today) === bucket);
+  return { forMe: tasks.filter(isForMe), overdue: due("overdue"), today: due("today"), upcoming: due("upcoming"), away: tasks.filter(isAway), isAway };
+}
+
 export function formatDate(iso: string | null): string {
   if (!iso) return "No due date";
   return new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-IN", {

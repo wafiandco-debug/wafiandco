@@ -26,7 +26,7 @@ export default function SimilarPopup({
   }, [onCancel]);
 
   return createPortal(
-    <div className="fixed inset-0 z-[70] flex items-end justify-center bg-navy/40 p-3 sm:items-center">
+    <div className="staff-overlay fixed inset-0 z-[70] flex items-end justify-center bg-navy/40 p-3 sm:items-center">
       <div role="alertdialog" aria-modal="true" aria-label={title} className="w-full max-w-md rounded-2xl bg-white p-5 text-sm text-navy shadow-xl">
         <h2 className="font-serif text-lg">{title}</h2>
         <div className="mt-2">{children}</div>

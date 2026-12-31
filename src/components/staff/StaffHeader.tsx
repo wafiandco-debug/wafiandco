@@ -4,7 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
+import Avatar from "@/components/staff/Avatar";
 import StaffLogoutButton from "@/components/staff/StaffLogoutButton";
+import ThemeToggle from "@/components/staff/ThemeToggle";
 
 const links = [
   { label: "Dashboard", href: "/staff" },
@@ -16,10 +18,12 @@ const links = [
 
 // Same look as the public site's header: brand bar, logo, underlined links.
 export default function StaffHeader({
+  userId,
   name,
   showClients,
   showTeam,
 }: {
+  userId: string;
   name: string;
   showClients?: boolean;
   showTeam?: boolean;
@@ -66,9 +70,17 @@ export default function StaffHeader({
             );
           })}
           <span className="h-5 w-px bg-navy/15" aria-hidden="true" />
-          <span className="hidden max-w-[8rem] truncate text-sm text-navy/60 xl:inline">{name}</span>
+          <span className="hidden items-center gap-2 xl:flex">
+            <Avatar id={userId} name={name} className="h-8 w-8 text-[11px]" />
+            <span className="max-w-[7rem] truncate text-sm text-navy/60">{name}</span>
+          </span>
+          <ThemeToggle />
           <StaffLogoutButton />
         </nav>
+
+        <div className="ml-auto lg:hidden">
+          <ThemeToggle />
+        </div>
 
         <button
           type="button"
@@ -91,7 +103,10 @@ export default function StaffHeader({
             </Link>
           ))}
           <div className="flex items-center justify-between border-t border-navy/10 pt-4">
-            <span className="min-w-0 truncate text-sm text-navy/60">{name}</span>
+            <span className="flex min-w-0 items-center gap-2">
+              <Avatar id={userId} name={name} className="h-8 w-8 text-[11px]" />
+              <span className="min-w-0 truncate text-sm text-navy/60">{name}</span>
+            </span>
             <StaffLogoutButton />
           </div>
         </nav>

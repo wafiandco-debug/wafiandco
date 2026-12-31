@@ -104,7 +104,7 @@ export default function StaffEffects() {
     <div aria-hidden="true">
       <div ref={glow} className="staff-glow" />
       <div ref={ring} className="staff-ring" />
-      <div ref={layer} />
+      <div ref={layer} className="staff-layer" />
     </div>
   );
 }

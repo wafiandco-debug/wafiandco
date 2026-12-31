@@ -18,6 +18,8 @@ import {
   type Person,
   type TaskDetail,
 } from "@/lib/tasks/rules";
+import Avatar from "@/components/staff/Avatar";
+import { celebrate } from "@/components/staff/celebrate";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import GroupPicker from "./GroupPicker";
@@ -69,6 +71,7 @@ export default function TaskView({ id }: { id: string }) {
           setNotice(`Passed to ${next.people.find((p) => p.id === to)?.name ?? "someone else"}.`);
         }
         setData(next);
+        if (body.action === "complete" && next.task.status === "completed") celebrate();
       }
       setBusy(false);
       return true;
@@ -149,7 +152,10 @@ export default function TaskView({ id }: { id: string }) {
         ].map(([k, v]) => (
           <div key={k} className="min-w-0">
             <dt className="text-navy/50">{k}</dt>
-            <dd className="break-words text-navy">{v}</dd>
+            <dd className="flex items-center gap-2 break-words text-navy">
+              {k === "With" && task.assigneeId && <Avatar id={task.assigneeId} name={holder} className="h-7 w-7 text-[10px]" />}
+              <span className="min-w-0">{v}</span>
+            </dd>
           </div>
         ))}
         {task.notes && (
@@ -179,6 +185,14 @@ export default function TaskView({ id }: { id: string }) {
             Checklist {task.total > 0 && <span className="text-sm text-navy/50">({task.done} of {task.total} done)</span>}
           </h2>
           {task.total === 0 && <p className="mt-2 text-sm text-navy/60">This task has no checklist.</p>}
+          {task.total > 0 && (
+            <div aria-hidden="true" className="mt-3 h-2 overflow-hidden rounded-full bg-navy/10">
+              <div
+                className={`staff-progress h-full rounded-full transition-[width] duration-500 ${task.done === task.total ? "bg-emerald-600" : "bg-gradient-brand"}`}
+                style={{ width: `${(task.done / task.total) * 100}%` }}
+              />
+            </div>
+          )}
           {isSuper(me.role) && open && task.total > 0 && (
             <div className="mt-3">
               <button type="button" aria-pressed={assigning} className={`${BTN_QUIET} mr-2`} onClick={() => setAssigning((v) => !v)}>

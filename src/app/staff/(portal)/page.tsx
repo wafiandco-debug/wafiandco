@@ -1,8 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import Avatar from "@/components/staff/Avatar";
+import DayPanel from "@/components/staff/DayPanel";
 import NotificationSetting from "@/components/staff/notifications/NotificationSetting";
 import { getStaffContext } from "@/lib/staffAuth";
-import { CARD, initials } from "@/components/staff/ui";
+import { CARD } from "@/components/staff/ui";
 
 const icon = (paths: ReactNode) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
@@ -59,25 +61,25 @@ export default async function StaffDashboardPage() {
 
   return (
     <div className="space-y-6">
-      <section className="staff-hero rounded-3xl px-6 py-8 text-white sm:px-10">
+      <section className="staff-hero flex flex-wrap-reverse items-center justify-between gap-4 rounded-3xl px-6 py-8 text-white sm:px-10">
+        <div className="min-w-0">
         <p className="text-sm text-white/70">{today}</p>
         <h1 className="no-rule mt-1 break-words font-serif text-2xl sm:text-3xl">
           {greeting}, {profile.full_name}
         </h1>
         <p className="mt-2 text-sm text-white/70">{profile.designation || "Staff"} · WAFI & CO.</p>
+        </div>
+        <Avatar id={ctx.userId} name={profile.full_name} className="h-20 w-20 border-2 border-white/20 text-2xl sm:h-24 sm:w-24" />
       </section>
+
+      <DayPanel />
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="staff-stagger min-w-0 space-y-4 lg:col-span-1">
           <section className={CARD}>
             <div className="flex items-center gap-4">
-              <div
-                aria-hidden="true"
-                className="staff-avatar flex h-16 w-16 shrink-0 items-center justify-center rounded-full font-serif text-xl text-white"
-              >
-                <span className="flex h-full w-full items-center justify-center rounded-full bg-navy">
-                  {initials(profile.full_name)}
-                </span>
+              <div className="staff-avatar h-16 w-16 shrink-0 rounded-full">
+                <Avatar id={ctx.userId} name={profile.full_name} className="h-16 w-16 text-xl" />
               </div>
               <div className="min-w-0">
                 <h2 className="break-words font-serif text-xl text-navy">{profile.full_name}</h2>
