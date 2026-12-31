@@ -40,7 +40,8 @@ export function CheckerSelect({
           value={value!}
           disabled={disabled}
           onChange={(e) => onChange(e.target.value)}
-          className={`${look} staff-appear flex-1 sm:flex-none`}
+          // A name needs more room than "Any": on a narrow phone it takes the next line.
+          className={`${look} staff-appear flex-1 sm:flex-none ${value === position ? "" : "max-sm:!min-w-[11rem]"}`}
         >
           <option value={position}>Any</option>
           {people
