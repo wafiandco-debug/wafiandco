@@ -612,7 +612,7 @@ async function main() {
         ["Task upload"],
         BULK_HEADINGS,
         ["2024-25/001", "alpha traders", "", "ROC", "Filings > Company", "AOC-4", "article one", date, ""],
-        ["", "M/s. Beta and Sons", "Call client", "", "", "", "Wafi Muhsin A", "31-01-2099", "note"],
+        ["", "M/s. Beta and Sons", "Call client", "", "", "", "Wafi Muhsin A", "31-01-2099", "", "", "", "", "", "", "note"],
         [null, null, null, null, null, null, null, null, null],
         ["2024-25/001", "Beta & Sons", "Wrong name", "", "", "", "Article One", "", ""],
         ["2024-25/999", "", "No client", "", "", "", "Article", "31-02-2099", ""],
@@ -636,6 +636,7 @@ async function main() {
       groups: board.groups,
       presets: board.presets,
       openTasks: [],
+      repeats: [],
     };
     const got = checkBulkRows(parsed.rows, lists, "2026-12-31");
     const at = (row: number) => got.find((r) => r.input.row === row)!;
@@ -655,13 +656,57 @@ async function main() {
     eq(again[0].duplicate, true, "an open task already there is noticed");
 
     const sheets = bulkTemplate(lists);
-    eq(sheets.map((x) => x.name), ["Tasks", "Client list", "Checklists", "Staff"], "template sheets");
-    sheets[0].rows.push(["2024-25/001", "Alpha Traders", "From the template", "ROC", "Filings > Company", "AOC-4", "Article One", "15-02-2099", ""]);
+    eq(sheets.map((x) => x.name), ["Tasks", "Client list", "Checklists", "Staff", "How to fill"], "template sheets");
+    sheets[0].rows.push(["2024-25/001", "Alpha Traders", "From the template", "ROC", "Filings > Company", "AOC-4", "Article One", "15-02-2099", "", "", "", "", "", "", ""]);
     const file = new File([writeXlsx(sheets) as BlobPart], "Task_upload_template.xlsx");
     const back = parseBulkSheets((await readWorkbookFile(file)).sheets);
     const [fromTemplate] = checkBulkRows(back.rows, lists, "2026-12-31");
     eq([back.rows.length, fromTemplate.errors, fromTemplate.task?.dueDate], [1, [], "2099-02-15"], "a filled template is read back");
     eq(sheets[1].rows.length, 5, "the template lists the saved clients");
+
+    // repeat columns
+    const line = (title: string, due: string, repeat: string, createDay: unknown = "", dueDay: unknown = "", createMonth: unknown = "", dueMonth: unknown = "", now = "") => [
+      "2024-25/001", "", title, "", "", "", "Article One", due, repeat, createDay, dueDay, createMonth, dueMonth, now, "",
+    ];
+    const repeatRows = parseBulkSheets([
+      {
+        rows: [
+          BULK_HEADINGS,
+          line("GSTR-3B monthly", "20-01-2027", "Monthly", 1, "20th"),
+          line("TDS return", "", "quarterly", "", 31, 1, "1st month", "No"),
+          line("Annual filing", "", "Yearly", 1, 30, "April", "September", "no"),
+          line("No due day", "20-01-2027", "Monthly"),
+          line("No due date", "", "Monthly", 1, 20),
+          line("Bad words", "", "Weekly"),
+          line("Bad numbers", "", "Quarterly", 40, 5, 4, "May", "maybe"),
+          line("Forgot repeat", "20-01-2027", "", 1, 20),
+          line("Month on monthly", "20-01-2027", "Monthly", 1, 20, 2),
+        ] as never,
+      },
+    ]).rows;
+    const rep = checkBulkRows(repeatRows, lists, "2026-12-31");
+    eq(rep[0].task?.repeat, { frequency: "monthly", createMonth: 1, createDay: 1, dueMonth: 1, dueDay: 20, createNow: true }, "a monthly row");
+    eq(rep[0].schedule, "Monthly, made on day 1. One now, then 01 Jan 2027, due 20 Jan 2027", "and what will happen");
+    eq([rep[1].errors, rep[1].task?.repeat?.createNow, rep[1].task?.repeat?.dueDay, rep[1].task?.dueDate], [[], false, 31, ""], "quarterly, not made now");
+    eq(rep[1].schedule, "Quarterly, made on day 1 of 1st month. First one 01 Jan 2027, due 31 Jan 2027", "first copy date");
+    eq([rep[2].task?.repeat?.createMonth, rep[2].task?.repeat?.dueMonth], [1, 6], "yearly months by name, April first");
+    eq(rep[3].errors, ["Due Day is missing"], "due day needed");
+    eq(rep[4].errors, ["Due Date is needed for the task made now, or set Create Now to No"], "due date for the one made now");
+    eq(rep[5].errors, ['Repeat "Weekly" isn\'t one of Monthly, Quarterly, Half-yearly, Yearly'], "unknown frequency");
+    eq(rep[6].errors.length, 4, "bad day, both months and Create Now");
+    eq(rep[7].errors, ["Repeat is blank: fill it in, or clear the repeat columns"], "nothing dropped silently");
+    eq(rep[8].errors, ["Create Month isn't used for a monthly task: leave it blank"], "month on a monthly task");
+
+    const three = repeatRows.slice(0, 3);
+    await rejects(Promise.resolve().then(() => bulkCreate(b.db, clerk, { rows: three })), 403, "staff cannot set up repeats");
+    const set = await bulkCreate(b.db, boss, { rows: three }, "2026-12-31");
+    eq(set.results.map((r) => [Boolean(r.id), r.repeats, r.problem ?? ""]), [[true, true, ""], [false, true, ""], [false, true, ""]], "one task now, three schedules");
+    eq(b.tables.task_series.length, 3, "schedules saved");
+    const again3 = await bulkCreate(b.db, boss, { rows: three }, "2026-12-31");
+    eq(again3.results.filter((r) => !r.problem).length, 0, "uploading again sets up nothing twice");
+    eq(b.tables.task_series.length, 3, "no extra schedules");
+    const madeNext = await T.generateRepeats(b.db, "2027-01-01");
+    eq(madeNext.length, 2, "monthly and quarterly copies arrive on 1 January");
 
     await rejects(bulkCreate(b.db, clerk, { rows: parsed.rows }), 403, "staff cannot bulk create");
     await rejects(bulkCreate(b.db, boss, { rows: Array(BULK_BATCH + 1).fill(parsed.rows[0]) }), 400, "batch limit");

@@ -29,7 +29,7 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
   const [duplicatesToo, setDuplicatesToo] = useState(false);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
-  const [done, setDone] = useState<{ made: number; left: BulkResult[] } | null>(null);
+  const [done, setDone] = useState<{ made: number; schedules: number; left: BulkResult[] } | null>(null);
 
   const counts = useMemo(() => {
     const rows = checked ?? [];
@@ -39,6 +39,18 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
   }, [checked]);
   const toCreate = (checked ?? []).filter((r) => r.task && (duplicatesToo || !r.duplicate));
   const shown = (checked ?? []).filter((r) => !onlyProblems || r.errors.length || r.warnings.length);
+
+  // Rows that only set up a schedule make no task yet, and the button says so.
+  const later = toCreate.filter((r) => r.task!.repeat && !r.task!.repeat.createNow).length;
+  const now = toCreate.length - later;
+  const s = (n: number) => (n === 1 ? "" : "s");
+  const action = !toCreate.length
+    ? "Nothing to create"
+    : !later
+      ? `Create ${now} task${s(now)}`
+      : !now
+        ? `Set up ${later} repeating task${s(later)}`
+        : `Create ${now} task${s(now)} and set up ${later} for later`;
 
   async function template() {
     setBusy("Preparing the template…");
@@ -87,6 +99,7 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
             groups: fresh.groups,
             presets: fresh.presets,
             openTasks: fresh.tasks.filter((t) => t.status === "open"),
+            repeats: fresh.repeats,
           },
           todayIST()
         )
@@ -111,11 +124,15 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
         });
         results.push(...res.results);
       }
-      setDone({ made: results.filter((r) => r.id).length, left: results.filter((r) => !r.id) });
+      setDone({
+        made: results.filter((r) => r.id).length,
+        schedules: results.filter((r) => r.repeats).length,
+        left: results.filter((r) => r.problem),
+      });
       setChecked(null);
     } catch (err) {
       setError(
-        `${(err as Error).message} ${results.filter((r) => r.id).length} task(s) were created before it stopped. ` +
+        `${(err as Error).message} ${results.filter((r) => !r.problem).length} row(s) were saved before it stopped. ` +
           "Upload the same file again: the ones already made are left out."
       );
       setChecked(null);
@@ -126,8 +143,8 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
       const mine = new Set(toCreate.filter((r) => r.task!.assigneeId === board.me.id).map((r) => r.input.row));
       for (const r of results) if (r.id && mine.has(r.row)) markSeen(board.me.id, r.id);
       call("/api/staff/tasks/bulk", "POST", { action: "announce", ids }).catch(() => {});
-      onCreated();
     }
+    if (results.some((r) => !r.problem)) onCreated();
     setBusy("");
   }
 
@@ -137,8 +154,9 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
         <div className="min-w-0">
           <h2 className="font-serif text-lg text-navy">Bulk task upload</h2>
           <p className="mt-1 max-w-2xl text-sm text-navy/70">
-            One task per row. Client ID and Assign To are needed, with a Task Title or a Checklist. Every row is checked
-            against your saved clients, staff and checklists before anything is created.
+            One task per row. Client ID and Assign To are needed, with a Task Title or a Checklist. Fill Repeat and Due
+            Day for repeating work. Every row is checked against your saved clients, staff and checklists before
+            anything is created.
           </p>
         </div>
         <button type="button" className={BTN_QUIET} onClick={onClose} disabled={Boolean(busy)}>
@@ -164,6 +182,7 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
         <div className="mt-4">
           <p className="text-sm font-medium text-emerald-700">
             {done.made} task{done.made === 1 ? "" : "s"} created.
+            {done.schedules > 0 && ` ${done.schedules} repeating schedule${done.schedules === 1 ? "" : "s"} set up.`}
           </p>
           {done.left.length > 0 && (
             <ul className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -214,6 +233,7 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
                 <p className="break-words text-navy/60">
                   {[r.client, r.where, r.assignee, r.task?.dueDate ? `Due ${formatDate(r.task.dueDate)}` : ""].filter(Boolean).join(" · ")}
                 </p>
+                {r.schedule && <p className="mt-1 break-words text-navy">↻ {r.schedule}</p>}
                 {r.errors.map((m) => (
                   <p key={m} className="mt-1 break-words text-red-600">
                     ✕ {m}
@@ -235,7 +255,7 @@ export default function BulkTasks({ board, onClose, onCreated }: { board: Board;
           )}
           <div className="mt-4 flex flex-wrap gap-3">
             <button type="button" className={BTN} disabled={Boolean(busy) || !toCreate.length} onClick={create}>
-              {toCreate.length ? `Create ${toCreate.length} task${toCreate.length === 1 ? "" : "s"}` : "Nothing to create"}
+              {action}
             </button>
             <button type="button" className={BTN_QUIET} disabled={Boolean(busy)} onClick={() => setChecked(null)}>
               Cancel

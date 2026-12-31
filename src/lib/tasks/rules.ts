@@ -122,6 +122,7 @@ export interface Repeat extends Schedule {
   id: string;
   title: string;
   clientName: string;
+  clientCode: string | null;
   assigneeId: string | null;
   /** When the next copy will be made. */
   nextDate: string;

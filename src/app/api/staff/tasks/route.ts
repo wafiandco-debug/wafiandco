@@ -3,6 +3,9 @@ import { notifyRepeats, notifyTask } from "@/lib/push/server";
 import { asStaff } from "@/lib/tasks/route";
 import { createTask, loadBoard } from "@/lib/tasks/server";
 
+// A first-of-the-month run can have many repeating tasks to make.
+export const maxDuration = 60;
+
 export const GET = (req: Request) =>
   asStaff(req, (db, me) =>
     // Opening the list can make a repeating task that has become due.

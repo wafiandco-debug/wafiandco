@@ -218,7 +218,8 @@ const scheduleOf = (s: Row): Schedule => ({
 
 /** Makes the copies that have become due. Returns the ids of the new tasks. */
 export async function generateRepeats(db: SupabaseClient, today = todayIST()): Promise<string[]> {
-  const series = check(await db.from("task_series").select("*").eq("active", true)) as Row[];
+  // Read in pages: one request stops at 1,000 rows.
+  const series = await readAll((from, to) => db.from("task_series").select("*").eq("active", true).order("id").range(from, to));
   const due = series
     .map((s) => ({ s, schedule: scheduleOf(s), periods: duePeriods(s.last_period, scheduleOf(s), today) }))
     .filter((d) => d.periods.length);
@@ -343,6 +344,7 @@ export async function loadBoard(db: SupabaseClient, me: Me, onCreated?: (ids: st
             id: x.id,
             title: x.title,
             clientName: x.client_name,
+            clientCode: x.client_code ?? null,
             assigneeId: x.assignee_id,
             nextDate: creationDate(comingPeriods(x.last_period, schedule, 1)[0], schedule),
           };

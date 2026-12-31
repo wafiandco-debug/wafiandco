@@ -5,6 +5,9 @@ import { generateRepeats } from "@/lib/tasks/server";
 
 export const dynamic = "force-dynamic";
 
+// A first-of-the-month run can have many repeating tasks to make.
+export const maxDuration = 60;
+
 // Run once each morning by the timer in vercel.json, so repeating tasks appear
 // on their day even if nobody has opened the task list.
 //
