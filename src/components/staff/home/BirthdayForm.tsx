@@ -32,10 +32,10 @@ export default function BirthdayForm({ day, month }: { day: number | null; month
       <p className="mt-1 text-xs text-navy/60">
         Optional. Your colleagues see a birthday wish on the day. The year isn&apos;t asked. Choose the blank options to remove it.
       </p>
-      <form onSubmit={save} className="mt-3 flex flex-wrap items-end gap-3">
+      <form onSubmit={save} className="mt-3 grid grid-cols-[5.5rem_minmax(0,1fr)] items-end gap-3 sm:flex">
         <label className="text-sm font-medium text-navy">
           Day
-          <select value={d} onChange={(e) => setD(e.target.value)} className={`${INPUT} min-w-[5rem]`}>
+          <select value={d} onChange={(e) => setD(e.target.value)} className={`${INPUT} sm:min-w-[5rem]`}>
             <option value="">—</option>
             {Array.from({ length: 31 }, (_, i) => (
               <option key={i + 1} value={i + 1}>{i + 1}</option>
@@ -44,14 +44,14 @@ export default function BirthdayForm({ day, month }: { day: number | null; month
         </label>
         <label className="text-sm font-medium text-navy">
           Month
-          <select value={m} onChange={(e) => setM(e.target.value)} className={`${INPUT} min-w-[9rem]`}>
+          <select value={m} onChange={(e) => setM(e.target.value)} className={`${INPUT} sm:min-w-[9rem]`}>
             <option value="">—</option>
             {MONTHS.map((name, i) => (
               <option key={name} value={i + 1}>{name}</option>
             ))}
           </select>
         </label>
-        <button type="submit" disabled={busy || Boolean(d) !== Boolean(m)} className={BTN_QUIET}>
+        <button type="submit" disabled={busy || Boolean(d) !== Boolean(m)} className={`${BTN_QUIET} col-span-2 justify-self-start`}>
           {busy ? "Saving…" : "Save"}
         </button>
       </form>
