@@ -2,7 +2,7 @@
 
 import { turnOff } from "@/components/staff/notifications/push";
 
-export default function StaffLogoutButton() {
+export default function StaffLogoutButton({ className }: { className: string }) {
   async function logout() {
     // A signed-out device shouldn't keep receiving this person's notifications.
     await turnOff().catch(() => {});
@@ -13,7 +13,7 @@ export default function StaffLogoutButton() {
     <button
       type="button"
       onClick={logout}
-      className="whitespace-nowrap text-sm font-medium text-navy/60 transition-colors hover:text-saffron"
+      className={className}
     >
       Sign out
     </button>
