@@ -2,10 +2,13 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import Avatar from "@/components/staff/Avatar";
 import DayPanel from "@/components/staff/DayPanel";
+import { Appreciations, Greetings, Noticeboard, ProgressRing } from "@/components/staff/home/HomePanels";
+import { loadHome } from "@/lib/home/server";
+import { supabaseAdmin } from "@/lib/supabase";
 import NotificationSetting from "@/components/staff/notifications/NotificationSetting";
 import { getStaffContext } from "@/lib/staffAuth";
 import { CARD } from "@/components/staff/ui";
-import { canManage } from "@/lib/tasks/rules";
+import { canManage, isSuper } from "@/lib/tasks/rules";
 
 const icon = (paths: ReactNode) => (
   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="h-6 w-6">
@@ -65,6 +68,7 @@ export default async function StaffDashboardPage() {
   const ctx = await getStaffContext();
   if (!ctx) return null; // the layout has already redirected
   const { profile } = ctx;
+  const home = supabaseAdmin ? await loadHome(supabaseAdmin, { id: ctx.userId, name: profile.full_name, role: ctx.role }) : null;
 
   // The office is in India, whatever the server's clock says.
   const zone = { timeZone: "Asia/Kolkata" } as const;
@@ -86,7 +90,21 @@ export default async function StaffDashboardPage() {
         <Avatar id={ctx.userId} name={profile.full_name} className="h-20 w-20 border-2 border-white/20 text-2xl sm:h-24 sm:w-24" />
       </section>
 
+      {home && <Greetings home={home} userId={ctx.userId} name={profile.full_name} />}
+
       <DayPanel />
+
+      {home && (
+        <div className="staff-stagger grid gap-6 lg:grid-cols-3">
+          <div className={`min-w-0 space-y-6 ${home.ready || isSuper(ctx.role) ? "lg:col-span-2" : "hidden"}`}>
+            <Noticeboard home={home} manage={isSuper(ctx.role)} />
+            <Appreciations home={home} />
+          </div>
+          <div className="min-w-0 space-y-6">
+            <ProgressRing home={home} />
+          </div>
+        </div>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="staff-stagger min-w-0 space-y-4 lg:col-span-1">

@@ -12,6 +12,9 @@ import { isPushEndpoint, vapidKeys } from "../src/lib/push/keys";
 import { assignmentPayload, myAssignments, subscribe, unsubscribe } from "../src/lib/push/server";
 import { groupPath, isWithin, bucketOf, creationDate, dayOfPeriod, describeSchedule, taskSections, type TaskSummary, dueDateOf, duePeriods, isDate, periodStart, startingPeriod, todayIST, type Schedule, type Me, type TaskDetail } from "../src/lib/tasks/rules";
 import * as T from "../src/lib/tasks/server";
+import * as H from "../src/lib/home/server";
+import { cleanNotice, countProgress, isBirthDate, isBirthday, isShowing, type Notice } from "../src/lib/home/rules";
+import { ACCENTS, chosen } from "../src/lib/home/appearance";
 import { loadClientPage } from "../src/lib/tasks/clientPage";
 import { dscPayload, expiringDscs, sendReminders, tasksPayload } from "../src/lib/push/reminders";
 import { countWorkload, type WorkloadTask } from "../src/lib/tasks/workload";
@@ -49,7 +52,7 @@ const stamp = () => new Date(++clock).toISOString();
 function fakeDb() {
   const tables: Record<string, Row[]> = {
     staff_profiles: [], task_groups: [], checklist_presets: [], task_series: [],
-    tasks: [], task_checklist_items: [], task_events: [], clients: [], push_subscriptions: [], dsc_register: [], staff_activity: [], reminder_log: [],
+    tasks: [], task_checklist_items: [], task_events: [], clients: [], push_subscriptions: [], dsc_register: [], staff_activity: [], reminder_log: [], staff_notices: [], staff_appreciations: [],
   };
   const defaults: Record<string, () => Row> = {
     task_groups: () => ({ id: uid(), parent_id: null, created_at: stamp() }),
@@ -60,6 +63,8 @@ function fakeDb() {
       outward_by: "", expiry_date: null, pin_encrypted: "",
     }),
     push_subscriptions: () => ({ created_at: new Date().toISOString() }),
+    staff_notices: () => ({ id: uid(), created_at: stamp() }),
+    staff_appreciations: () => ({ id: uid(), created_at: new Date().toISOString() }),
     task_series: () => ({ id: uid(), active: true }),
     tasks: () => ({
       id: uid(), client_name: "", notes: "", preset_name: "", status: "open", completed_at: null,
@@ -1047,6 +1052,83 @@ async function main() {
 
     const rows = countWorkload([{ assigneeId: clerk.id, workerId: null, dueDate: "2020-01-01", status: "open", waiting: true }], [{ id: clerk.id, name: "Clerk", role: "staff", active: true }], today);
     eq([rows[0].open, rows[0].overdue, rows[0].client], [1, 0, 1], "workload keeps client delays apart");
+  }
+
+  // ---------- noticeboard, birthdays, progress and appreciation ----------
+  {
+    const n = (over: Partial<Notice>): Notice => ({ id: "n", kind: "notice", title: "t", body: "", startsOn: "2027-03-10", endsOn: "2027-03-12", yearly: false, ...over });
+    eq(["2027-03-09", "2027-03-10", "2027-03-12", "2027-03-13"].map((d) => isShowing(n({}), d)), [false, true, true, false], "shows between its dates");
+    eq([isShowing(n({ kind: "holiday" }), "2027-02-24"), isShowing(n({ kind: "holiday" }), "2027-02-23")], [true, false], "holiday announced 14 days ahead");
+    eq([isShowing(n({ yearly: true }), "2031-03-11"), isShowing(n({ yearly: true }), "2031-03-13")], [true, false], "yearly on the same days");
+    const newYear = n({ yearly: true, startsOn: "2027-12-31", endsOn: "2028-01-01" });
+    eq(["2029-12-31", "2030-01-01", "2030-01-02"].map((d) => isShowing(newYear, d)), [true, true, false], "yearly across New Year");
+
+    const saved = cleanNotice({ kind: "notice", title: "  Staff   meeting ", startsOn: "2027-01-01" });
+    eq(typeof saved === "string" ? saved : [saved.title, saved.endsOn], ["Staff meeting", "2027-01-15"], "announcement lasts two weeks");
+    eq(typeof cleanNotice({ kind: "notice", title: "x", startsOn: "2027-01-05", endsOn: "2027-01-01" }), "string", "end before start refused");
+    eq(typeof cleanNotice({ kind: "party", title: "x", startsOn: "2027-01-05" }), "string", "unknown kind refused");
+    eq(typeof cleanNotice({ kind: "greeting", title: "", startsOn: "2027-01-05" }), "string", "heading needed");
+
+    eq([isBirthDate(29, 2), isBirthDate(31, 4), isBirthDate(0, 1), isBirthDate(1, 13)], [true, false, false, false], "real days only");
+    eq([isBirthday(29, 2, "2027-02-28"), isBirthday(29, 2, "2028-02-28"), isBirthday(29, 2, "2028-02-29")], [true, false, true], "leap-day birthdays");
+    eq(isBirthday(null, null, "2027-01-01"), false, "no birthday given");
+
+    const task = (over: Partial<Parameters<typeof countProgress>[0][number]>) => ({ assigneeId: "me", workerId: null, dueDate: "2027-01-20", status: "open" as const, completedAt: null, ...over });
+    eq(
+      countProgress(
+        [
+          task({ status: "completed", completedAt: "2027-01-10T06:00:00Z" }),
+          task({ status: "completed", completedAt: "2027-01-25T06:00:00Z" }),
+          task({ status: "completed", completedAt: "2026-12-31T19:00:00Z", assigneeId: "boss", workerId: "me" }),
+          task({ status: "completed", completedAt: "2026-12-30T06:00:00Z" }),
+          task({}),
+          task({ dueDate: "2027-01-31" }),
+          task({ dueDate: "2027-02-01" }),
+          task({ waiting: true }),
+          task({ assigneeId: "other" }),
+        ],
+        "me",
+        "2027-01-15"
+      ),
+      { done: 3, onTime: 2, left: 2 },
+      "progress: this month in India time, credited to the preparer, client delays left out"
+    );
+
+    eq([chosen(ACCENTS, "teal"), chosen(ACCENTS, "orange"), chosen(ACCENTS, "<x>")], ["teal", undefined, undefined], "only offered colours");
+
+    const { db, tables } = fakeDb();
+    const [boss, mgr, clerk] = [["Boss", "super_admin"], ["Mgr", "manager"], ["Clerk", "staff"]].map(([name, role]) => {
+      const p = { user_id: uid(), full_name: name, designation: "", role, active: true, birth_day: null, birth_month: null };
+      tables.staff_profiles.push(p);
+      return { id: p.user_id, name, role } as Me;
+    });
+    await rejects(H.noticeAction(db, mgr, { kind: "notice", title: "x", startsOn: "2027-01-01" }), 403, "only a Super Admin posts");
+    const added = await H.noticeAction(db, boss, { kind: "greeting", title: "Happy New Year!", startsOn: "2027-01-01", yearly: true });
+    await H.noticeAction(db, boss, { kind: "holiday", title: "Office closed", startsOn: "2027-01-10" });
+    await H.noticeAction(db, boss, { id: added.notices[0].id, kind: "greeting", title: "Happy new year, all", startsOn: "2027-01-01", yearly: true });
+    await rejects(H.saveBirthday(db, clerk, { day: "31", month: "2" }), 400, "impossible birthday refused");
+    await H.saveBirthday(db, clerk, { day: "1", month: "1" });
+
+    const home = await H.loadHome(db, mgr, "2027-01-01");
+    eq([home.ready, home.greetings.map((g) => g.title), home.notices.map((x) => x.title)], [true, ["Happy new year, all"], ["Office closed"]], "dashboard shows greeting and coming holiday");
+    eq([home.myBirthday, home.birthdays], [false, ["Clerk"]], "colleague's birthday");
+    eq((await H.loadHome(db, clerk, "2027-01-01")).myBirthday, true, "own birthday");
+    await H.noticeAction(db, boss, { action: "delete", id: added.notices[0].id });
+    eq((await H.listNotices(db)).length, 1, "deleted");
+
+    const done = { id: uid(), title: "GSTR-1", status: "completed", assignee_id: clerk.id, worker_id: null, completed_at: new Date().toISOString(), due_date: null };
+    const own = { ...done, id: uid(), assignee_id: mgr.id };
+    const pending = { ...done, id: uid(), status: "open", completed_at: null };
+    tables.tasks.push(done, own, pending);
+    await rejects(H.appreciate(db, clerk, { taskId: done.id }), 403, "staff cannot send appreciation");
+    await rejects(H.appreciate(db, mgr, { taskId: own.id }), 400, "not to yourself");
+    await rejects(H.appreciate(db, mgr, { taskId: pending.id }), 400, "only for finished work");
+    eq(await H.appreciationState(db, mgr, done.id), { toName: "Clerk", sent: false }, "can send");
+    await H.appreciate(db, mgr, { taskId: done.id, message: " Great  work " });
+    await rejects(H.appreciate(db, mgr, { taskId: done.id }), 409, "once per task");
+    const got = (await H.loadHome(db, clerk)).appreciations;
+    eq(got.map((a) => [a.from, a.taskTitle, a.message]), [["Mgr", "GSTR-1", "Great work"]], "reaches the person who did it");
+    eq((await H.loadHome(db, boss)).appreciations.length, 0, "and nobody else");
   }
 
   console.log(`\n${passed} passed, ${failed} failed`);

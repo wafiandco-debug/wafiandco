@@ -20,6 +20,7 @@ import {
 } from "@/lib/tasks/rules";
 import Avatar from "@/components/staff/Avatar";
 import { celebrate } from "@/components/staff/celebrate";
+import WellDone from "@/components/staff/home/WellDone";
 import { markSeen } from "@/components/staff/notifications/seen";
 import { call } from "./api";
 import GroupPicker from "./GroupPicker";
@@ -176,6 +177,7 @@ export default function TaskView({ id }: { id: string }) {
 
       {error && <p role="alert" className="mt-4 text-sm font-medium text-red-600">{error}</p>}
       {notice && <p role="status" className="staff-appear mt-4 text-sm font-medium text-emerald-700">{notice}</p>}
+      {manager && !open && <WellDone taskId={task.id} />}
       {task.waitingClient && (
         <div className="staff-appear mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-navy">
           <span className="min-w-0 break-words">
